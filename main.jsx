@@ -6222,10 +6222,12 @@ function ParticipacioView({ rows }) {
         row.entrada,
       ].join(" ").toLowerCase();
 
-      const validDate = isValidDateString(row.dataInici);
+      const activityStart = isValidDateString(row.dataInici) ? row.dataInici : "";
+      const activityEnd = isValidDateString(row.dataFinal) ? row.dataFinal : activityStart;
+
       const inDateRange =
-        !validDate ||
-        ((!startDate || row.dataInici >= startDate) && (!endDate || row.dataInici <= endDate));
+        (!activityStart && !activityEnd) ||
+        ((!startDate || activityEnd >= startDate) && (!endDate || activityStart <= endDate));
 
       return (
         inDateRange &&
