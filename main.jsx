@@ -832,7 +832,10 @@ function getNavInitial(label) {
     "Territori": "Te",
     "Comunicació": "Co",
     "Web + campanyes": "W",
+    "Xarxes socials": "Xs",
+    "Voluntariat": "Vo",
     "Qualitat dades": "Q",
+    "Traçabilitat": "Tr",
   };
 
   return special[clean] || clean.slice(0, 2).toUpperCase();
@@ -864,15 +867,18 @@ function getVisibleNavItems(role) {
 
   if (normalizedRole === "data_informe_boss") {
     return [
-      ["boss_resum", "Resum BOSS"],
+      ["boss_resum", "Resum auditat"],
       ["boss_programa", "Programa"],
-      ["boss_assistencia", "Assistència"],
-      ["boss_inscripcions", "Públic inscrit"],
+      ["boss_assistencia", "Participació"],
       ["boss_territori", "Territori"],
+      ["boss_inscripcions", "Públic inscrit"],
       ["boss_comunicacio", "Comunicació"],
       ["boss_web", "Web + campanyes"],
+      ["boss_xarxes", "Xarxes socials"],
+      ["boss_voluntariat", "Voluntariat"],
       ["boss_pressupost", "Pressupost"],
       ["boss_qualitat", "Qualitat dades"],
+      ["boss_tracabilitat", "Traçabilitat"],
     ];
   }
 
@@ -922,15 +928,18 @@ function getViewExportLabel(view) {
     espais: "Espais",
     inscripcions: "Dades inscripcions",
     participacio: "Participació",
-    boss_resum: "Resum BOSS",
+    boss_resum: "Resum auditat BOSS",
     boss_programa: "Programa BOSS",
-    boss_assistencia: "Assistencia BOSS",
+    boss_assistencia: "Participacio BOSS",
     boss_inscripcions: "Public inscrit BOSS",
     boss_territori: "Territori BOSS",
     boss_comunicacio: "Comunicacio BOSS",
     boss_web: "Web campanyes BOSS",
+    boss_xarxes: "Xarxes socials BOSS",
+    boss_voluntariat: "Voluntariat BOSS",
     boss_pressupost: "Pressupost BOSS",
     boss_qualitat: "Qualitat dades BOSS",
+    boss_tracabilitat: "Tracabilitat BOSS",
   };
 
   return labels[view] || view || "vista";
@@ -4814,6 +4823,130 @@ const BOSS_BRANDED_IMPACTS = [
   "Sortir amb nens",
 ];
 
+
+const BOSS_SOCIAL_KPIS = [
+  { label: "Seguidors", value: "24.230", delta: "+74,52%", hint: "Comunitat final a Instagram" },
+  { label: "Balanç net de seguidors", value: "+10.350", delta: "57/dia", hint: "Mitjana aproximada de captació" },
+  { label: "Visualitzacions", value: "7,38 M", delta: "+1.078%", hint: "Totes les vegades que s'ha vist contingut" },
+  { label: "Abast mitjà diari", value: "10.260", delta: "+1.070%", hint: "Comptes únics/dia" },
+  { label: "Interaccions", value: "29.120", delta: "+412%", hint: "Likes, comentaris, guardats i compartits" },
+  { label: "Contingut total", value: "1.541", delta: "+1.593%", hint: "67 posts + 8 reels + 1.466 stories" },
+];
+
+const BOSS_SOCIAL_PUBLICATION_KPIS = [
+  { label: "Publicacions", value: 67, delta: "+109,38%" },
+  { label: "Engagement posts", value: 6.79, suffix: "", delta: "+38,55%" },
+  { label: "Abast mitjà per post", value: 6401, delta: "+76,40%" },
+  { label: "M’agrada", value: 17580, delta: "+299,52%" },
+  { label: "Comentaris", value: 326, delta: "+365,71%" },
+  { label: "Guardats", value: 2618, delta: "+335,61%" },
+  { label: "Comparticions", value: 8602, delta: "+1.285,19%" },
+];
+
+const BOSS_SOCIAL_REEL_KPIS = [
+  { label: "Reels", value: 8, delta: "+100%" },
+  { label: "Engagement reels", value: 6.53, delta: "+23,08%" },
+  { label: "Abast mitjà per reel", value: 24950, delta: "+950,47%" },
+  { label: "Interaccions reels", value: 13030, delta: "+2.485,91%" },
+  { label: "M’agrada reels", value: 9581, delta: "+2.208,67%" },
+  { label: "Guardats reels", value: 1154, delta: "+3.746,67%" },
+  { label: "Comparticions reels", value: 2130, delta: "+3.844,44%" },
+];
+
+const BOSS_SOCIAL_STORY_KPIS = [
+  { label: "Històries", value: 1466, delta: "+2.565,45%" },
+  { label: "Visualitzacions stories", value: 533970, delta: "+1.671,03%" },
+  { label: "Abast mitjà story", value: 359.05, delta: "-33,24%" },
+];
+
+const BOSS_SOCIAL_GENDER = {
+  "Dona": 43.31,
+  "Home": 28.62,
+  "No identificat": 28.07,
+};
+
+const BOSS_SOCIAL_AGE = {
+  "13–17": 0.2,
+  "18–24": 4.9,
+  "25–34": 27.3,
+  "35–44": 27.4,
+  "45–54": 21.5,
+  "55–64": 12.0,
+  "65+": 6.7,
+};
+
+const BOSS_SOCIAL_TOP_COUNTRIES = [
+  { name: "Spain", value: 73.52 },
+  { name: "Argentina", value: 2.87 },
+  { name: "Mexico", value: 2.54 },
+  { name: "Italy", value: 2.22 },
+  { name: "Brazil", value: 2.16 },
+  { name: "United States", value: 1.31 },
+  { name: "Chile", value: 1.27 },
+  { name: "Colombia", value: 1.22 },
+  { name: "Portugal", value: 1.22 },
+  { name: "France", value: 1.19 },
+];
+
+const BOSS_SOCIAL_TOP_CITIES = [
+  { name: "Barcelona", value: 42.21 },
+  { name: "Madrid", value: 2.06 },
+  { name: "L'Hospitalet de Llobregat", value: 1.59 },
+  { name: "Badalona", value: 1.27 },
+  { name: "Sant Cugat del Vallès", value: 1.17 },
+  { name: "Mexico City", value: 0.90 },
+  { name: "Santiago", value: 0.88 },
+  { name: "Sabadell", value: 0.78 },
+  { name: "Lima", value: 0.78 },
+  { name: "Buenos Aires", value: 0.76 },
+];
+
+const BOSS_SOCIAL_TOP_POSTS = [
+  { date: "2026-01-13", label: "Presentació de la programació", visualitzacions: 186250, abast: 125080, likes: 7534, comentaris: 79, guardats: 901, seguidors: 1538, engagement: 11.48 },
+  { date: "2026-02-14", label: "Inauguració Maqueta Pla de Barcelona", visualitzacions: 92940, abast: 43760, likes: 1350, comentaris: 18, guardats: 260, seguidors: 44, engagement: 4.78 },
+  { date: "2026-05-07", label: "Barcelona del 2035", visualitzacions: 70420, abast: 30450, likes: 942, comentaris: 100, guardats: 172, seguidors: 42, engagement: 4.84 },
+  { date: "2026-04-13", label: "Acte institucional de Barcelona 2026", visualitzacions: 69730, abast: 29310, likes: 1063, comentaris: 30, guardats: 36, seguidors: 34, engagement: 4.24 },
+  { date: "2026-02-08", label: "Patrimoni arquitectònic de Barcelona", visualitzacions: 31100, abast: 18260, likes: 668, comentaris: 8, guardats: 69, seguidors: 33, engagement: 4.63 },
+  { date: "2026-01-27", label: "Crida de voluntariat", visualitzacions: 32880, abast: 13850, likes: 633, comentaris: 18, guardats: 254, seguidors: 55, engagement: 10.18 },
+];
+
+const BOSS_SOCIAL_TOP_REELS = [
+  { date: "2026-05-15", label: "Antic hospital mental transformat", visualitzacions: 47300, abast: 34230, likes: 2220, guardats: 224, comentaris: 30, compartits: 502, engagement: 8.69 },
+  { date: "2026-03-20", label: "Antiga editorial racionalista", visualitzacions: 45620, abast: 31930, likes: 1021, guardats: 172, comentaris: 12, compartits: 196, engagement: 4.39 },
+  { date: "2026-02-17", label: "21.000 hores d’impressió 3D", visualitzacions: 47130, abast: 30780, likes: 1544, guardats: 201, comentaris: 34, compartits: 667, engagement: 7.95 },
+  { date: "2026-06-15", label: "Aigua de Barcelona", visualitzacions: 36010, abast: 26320, likes: 1664, guardats: 292, comentaris: 26, compartits: 285, engagement: 8.61 },
+  { date: "2026-03-30", label: "Afegir una planta a un edifici", visualitzacions: 35570, abast: 23600, likes: 684, guardats: 75, comentaris: 7, compartits: 116, engagement: 3.74 },
+  { date: "2026-04-15", label: "Antiga cooperativa obrera", visualitzacions: 29340, abast: 20590, likes: 1056, guardats: 93, comentaris: 14, compartits: 170, engagement: 6.47 },
+];
+
+const BOSS_SOCIAL_TOP_HASHTAGS = [
+  { hashtag: "#uia2026bcn", publicacions: 1, visualitzacions: 18560, likes: 357, comentaris: 0 },
+  { hashtag: "#becoming", publicacions: 1, visualitzacions: 18560, likes: 357, comentaris: 0 },
+  { hashtag: "#barcelona2026", publicacions: 65, visualitzacions: 12830, likes: 268, comentaris: 5 },
+  { hashtag: "#barcelonaarquitectura", publicacions: 65, visualitzacions: 12830, likes: 268, comentaris: 5 },
+  { hashtag: "#arquitecturabcn", publicacions: 65, visualitzacions: 12830, likes: 268, comentaris: 5 },
+  { hashtag: "#santjordibcn", publicacions: 3, visualitzacions: 7744, likes: 99, comentaris: 2 },
+  { hashtag: "#8m", publicacions: 1, visualitzacions: 5944, likes: 121, comentaris: 1 },
+  { hashtag: "#novíssims", publicacions: 1, visualitzacions: 5649, likes: 92, comentaris: 0 },
+];
+
+const BOSS_SOCIAL_TOP_STORIES = [
+  { date: "2026-02-14", label: "Inauguració Maqueta Pla de Barcelona", impressions: 3300, abast: 3164, respostes: 1, darrere: 98, endavant: 728, sortides: 113 },
+  { date: "2026-02-14", label: "Maqueta · representació del territori", impressions: 2514, abast: 2467, respostes: 0, darrere: 107, endavant: 811, sortides: 40 },
+  { date: "2026-01-14", label: "Cobertura postpresentació", impressions: 2181, abast: 2152, respostes: 2, darrere: 39, endavant: 1328, sortides: 371 },
+  { date: "2026-01-13", label: "Programació sense precedents", impressions: 2089, abast: 2011, respostes: 1, darrere: 103, endavant: 750, sortides: 68 },
+  { date: "2026-06-28", label: "Cobertura UIA / ciutat", impressions: 1832, abast: 1768, respostes: 2, darrere: 42, endavant: 1080, sortides: 135 },
+  { date: "2026-06-28", label: "Cobertura UIA / skyline", impressions: 1587, abast: 1560, respostes: 3, darrere: 111, endavant: 1304, sortides: 62 },
+];
+
+const BOSS_SOCIAL_INSIGHTS = [
+  "Semestre rècord: la comunitat gairebé es duplica i el contingut es multiplica per més de deu sense perdre engagement.",
+  "Els pics principals s’expliquen per fites institucionals: presentació de la programació, Maqueta Pla de Barcelona, acte institucional i Llum BCN.",
+  "Els Reels són la palanca més eficient: 8 peces amb 24.950 comptes d’abast mitjà, gairebé quatre vegades un post de mur.",
+  "Les stories funcionen com a cobertura diària i republicació de comunitat; la caiguda d’abast mitjà és efecte del volum molt alt.",
+  "El segon semestre ha de connectar continguts socials amb pàgines concretes del programa i mesurar visites, inscripcions i assistència.",
+];
+
 const BOSS_PLAUSIBLE_SHARE_URL =
   "https://plausible.io/share/bcn1015?auth=5aQ1n4ZoDy095uraz96yC&period=custom&keybindHint=C&from=2026-01-01&to=2026-06-30";
 
@@ -6825,15 +6958,18 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
   const spaceCount = uniqueCount(filteredRows, "espai");
 
   const sectionTitles = {
-    boss_resum: ["Resum executiu BOSS", "Quadre final de lectura: programa publicat, assistència, públic, territori i comunicació fins a data de tall."],
+    boss_resum: ["Resum auditat", "Quadre de comandament alineat amb l’informe semestral: denominacions, perímetres i separació metodològica de les magnituds."],
     boss_programa: ["Programa i passis", "Còmput ABC, responsable, districte, categoria, idioma, accessibilitat, pagament i franja horària."],
-    boss_assistencia: ["Assistència", "Separació entre assistència física i audiovisual, tops i absentisme per tipologia."],
+    boss_assistencia: ["Participació", "Demanda, assistència física i abast audiovisual separats: ocupació, absentisme, tops i denominadors comparables."],
     boss_inscripcions: ["Públic inscrit", "Perfil de les persones inscrites: districte, gènere, arquitecte/a o no i canal d’arribada."],
-    boss_territori: ["Territori", "Distribució territorial del programa, espais, districtes i relació amb el públic inscrit."],
+    boss_territori: ["Territori", "Distribució territorial del programa, espais, districtes i relació amb el públic inscrit. L’audiovisual queda fora del mapa."],
     boss_comunicacio: ["Comunicació", "Còsmica, premsa, newsletters, branded content i lectura temporal per vincular-ho amb web i programa."],
     boss_web: ["Web + campanyes", "Creuament de Plausible amb campanyes digitals, notes de premsa, newsletters i activitats per detectar pics i atribució."],
+    boss_xarxes: ["Xarxes socials", "Indicadors auditats de comunitat, abast, interacció i lectura editorial per al segon semestre."],
+    boss_voluntariat: ["Voluntariat", "Infraestructura humana: persones, assignacions, activitats cobertes, hores, elegibilitat i cauteles metodològiques."],
     boss_pressupost: ["Pressupost", "Rànquings econòmics i lectura d’import CAPi amb IVA per a informe."],
     boss_qualitat: ["Qualitat de dades", "Control de cobertura: què es pot reportar i què falta abans de tancar informe."],
+    boss_tracabilitat: ["Traçabilitat", "Matriu de consistència: indicador, denominació única, font, fórmula i exclusions."],
   };
   const [title, subtitle] = sectionTitles[section] || sectionTitles.boss_resum;
 
@@ -6849,30 +6985,44 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
         <>
           <section className="bossHero">
             <div>
-              <p className="eyebrow">Informe final · només publicades</p>
+              <p className="eyebrow">Informe semestral auditat · tall metodològic</p>
               <h2>{formatCompactDate(cutoffDate)}</h2>
-              <p>{filteredRows.length} passis publicats analitzats, {finishedRows.length} finalitzats i {uniqueCount(filteredRows, "id")} propostes actives.</p>
+              <p>
+                Aquesta vista força les denominacions de l’informe: propostes iniciades, passis iniciats,
+                inscripcions, ocupació comparable, absentisme comparable, abast audiovisual i passis territorialitzats.
+                Les no publicades queden fora del còmput analític principal.
+              </p>
             </div>
-            <div className="bossHeroNumbers">
-              <BossBigNumber label="Passis" value={filteredRows.length} tone="blue" />
-              <BossBigNumber label="Finalitzats" value={finishedRows.length} tone="green" />
-              <BossBigNumber label="Visitants físics" value={formatParticipationNumber(physicalVisitors)} tone="pink" />
-              <BossBigNumber label="Audiovisual" value={formatParticipationNumber(audiovisualVisitors)} tone="yellow" />
+            <div className="bossHeroNumbers audited">
+              <BossBigNumber label="Passis iniciats" value={filteredRows.length} tone="blue" hint="Publicats i iniciats fins al tall" />
+              <BossBigNumber label="Propostes iniciades" value={uniqueCount(filteredRows, "id")} tone="green" hint="Amb almenys un passi iniciat" />
+              <BossBigNumber label="Inscripcions" value={formatParticipationNumber(inscrits)} tone="pink" hint="Demanda gestionada" />
+              <BossBigNumber label="Abast audiovisual" value={formatParticipationNumber(audiovisualVisitors)} tone="yellow" hint="No entra a ocupació ni territori" />
             </div>
           </section>
-          <section className="bossKpiGrid">
-            <BossBigNumber label="Activitats web" value={uniqueCount(filteredRows, "idWeb")} hint={`${bossPercent(uniqueCount(filteredRows, "idWeb"), filteredRows.length)} sobre passis`} />
-            <BossBigNumber label="Espais" value={spaceCount} />
-            <BossBigNumber label="Districtes" value={uniqueCount(filteredRows, "districte")} />
-            <BossBigNumber label="Inscrits" value={formatParticipationNumber(inscrits)} />
-            <BossBigNumber label="Ocupació" value={formatParticipationPercent(ocupacio)} hint="visitants / aforament" />
-            <BossBigNumber label="Absentisme" value={formatParticipationPercent(absentisme)} hint="inscrits vs visitants" />
+
+          <section className="bossKpiGrid audited">
+            <BossBigNumber label="Publicades analitzades" value={filteredRows.length} hint="No publicades excloses" />
+            <BossBigNumber label="Finalitzades al tall" value={finishedRows.length} hint={bossPercent(finishedRows.length, filteredRows.length)} />
+            <BossBigNumber label="Assistència física" value={formatParticipationNumber(physicalVisitors)} hint="Visitants presencials o territorialitzables" />
+            <BossBigNumber label="Ocupació comparable" value={formatParticipationPercent(ocupacio)} hint={`${occupancyRows.length} activitats comparables`} />
+            <BossBigNumber label="Absentisme comparable" value={formatParticipationPercent(absentisme)} hint={`${absentismeRows.length} activitats comparables`} />
+            <BossBigNumber label="Passis territorialitzats" value={filteredRows.filter((row) => row.districte).length} hint="Amb districte informat" />
           </section>
+
+          <section className="bossPanel bossInsightPanel">
+            <h2>Regla d’or de l’informe</h2>
+            <p>
+              No sumar magnituds que expliquen coses diferents: inscripcions = demanda, assistència física = participació,
+              audiovisual = projecció, web/xarxes = abast digital. Separar-les fa l’informe més creïble i més defensable.
+            </p>
+          </section>
+
           <div className="bossGrid two">
-            <TypeDonut title="Programa per ABC" data={abcData} />
+            <TypeDonut title="Tres capes de participació" data={{ "Demanda · inscripcions": inscrits, "Física · visitants": physicalVisitors, "Audiovisual · abast": audiovisualVisitors }} />
             <MonthActivityInscriptionChart title="Passis vs inscripcions per mes" activitiesData={countBy(filteredRows.filter((row) => isValidDateString(row.dataInici)).map((row) => ({ mes: getMonthKey(row.dataInici) })), "mes")} inscriptionsData={getInscriptionsByMonth(filteredInscripcions, idWebToActivity)} />
             <BossHorizontalMetric title="Top 10 assistència física" data={topPhysical.map((row) => ({ name: row.titol || row.idIntern || row.idWeb, value: row.visitants || 0 }))} />
-            <BossHorizontalMetric title="Top 10 audiovisual" data={topAudiovisual.map((row) => ({ name: row.titol || row.idIntern || row.idWeb, value: row.visitants || 0 }))} />
+            <BossHorizontalMetric title="Top 10 audiovisual separat" data={topAudiovisual.map((row) => ({ name: row.titol || row.idIntern || row.idWeb, value: row.visitants || 0 }))} />
           </div>
         </>
       )}
@@ -6930,11 +7080,13 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
       {section === "boss_territori" && (
         <>
           <section className="bossKpiGrid">
-            <BossBigNumber label="Districtes" value={uniqueCount(filteredRows, "districte")} />
+            <BossBigNumber label="Passis territorialitzats" value={filteredRows.filter((row) => row.districte).length} hint="Denominador del mapa" />
+            <BossBigNumber label="Sense districte" value={filteredRows.filter((row) => !row.districte).length} hint="A completar abans del tancament" />
             <BossBigNumber label="Espais" value={spaceCount} />
             <BossBigNumber label="Espais amb coordenades" value={buildDerivedSpaces(filteredRows, apiSpaces).filter((space) => space.latitud && space.longitud).length} />
             <BossBigNumber label="Districtes origen públic" value={uniqueCount(filteredInscripcions, "procedenciaDistricte")} />
           </section>
+          <section className="bossPanel bossInsightPanel"><h2>Criteri territorial</h2><p>El mapa i els percentatges territorials només han de fer servir passis físics amb districte informat. L’audiovisual no es territorialitza i els registres sense districte queden fora del denominador.</p></section>
           <div className="bossGrid two">
             <DistrictBars title="Passis per districte" data={districtData} />
             <DistrictBars title="Inscripcions per districte activitat" data={countBy(filteredInscripcions, "districteActivitat")} />
@@ -6959,6 +7111,170 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
       )}
 
       {section === "boss_web" && <BossWebCampaignPanel cutoffDate={cutoffDate} />}
+
+      {section === "boss_xarxes" && (
+        <>
+          <section className="bossKpiGrid audited">
+            {BOSS_SOCIAL_KPIS.map((item) => (
+              <BossBigNumber
+                key={item.label}
+                label={item.label}
+                value={item.value}
+                hint={`${item.delta} · ${item.hint}`}
+              />
+            ))}
+          </section>
+
+          <div className="bossGrid two">
+            <section className="bossPanel bossInsightPanel">
+              <h2>Lectura executiva</h2>
+              <div className="miniRows">
+                {BOSS_SOCIAL_INSIGHTS.map((text, index) => <span key={index}>{text}</span>)}
+              </div>
+            </section>
+
+            <TypeDonut title="Sexe / gènere de l'audiència" data={BOSS_SOCIAL_GENDER} />
+            <BossHorizontalMetric title="Franges d'edat" data={Object.entries(BOSS_SOCIAL_AGE).map(([name, value]) => ({ name, value }))} suffix="%" />
+            <BossHorizontalMetric title="Països principals" data={BOSS_SOCIAL_TOP_COUNTRIES} suffix="%" />
+            <BossHorizontalMetric title="Ciutats principals" data={BOSS_SOCIAL_TOP_CITIES} suffix="%" />
+            <TypeDonut title="Eficiència de format: abast mitjà" data={{ "Reels": 24950, "Posts de mur": 6401, "Stories": 359 }} />
+          </div>
+
+          <section className="bossKpiGrid audited">
+            {BOSS_SOCIAL_PUBLICATION_KPIS.slice(0, 6).map((item) => (
+              <BossBigNumber key={item.label} label={item.label} value={typeof item.value === "number" ? formatParticipationNumber(item.value) : item.value} hint={item.delta} />
+            ))}
+          </section>
+
+          <div className="bossGrid two">
+            <BossMiniTable
+              title="Top publicacions per abast"
+              rows={BOSS_SOCIAL_TOP_POSTS}
+              columns={[
+                { key: "date", label: "Data", render: (r) => formatCompactDate(r.date) },
+                { key: "label", label: "Peça" },
+                { key: "visualitzacions", label: "Visualitzacions", render: (r) => formatParticipationNumber(r.visualitzacions) },
+                { key: "abast", label: "Abast", render: (r) => formatParticipationNumber(r.abast) },
+                { key: "engagement", label: "Eng.", render: (r) => `${r.engagement}%` },
+              ]}
+            />
+            <BossMiniTable
+              title="Hashtags ordenats per visualitzacions"
+              rows={BOSS_SOCIAL_TOP_HASHTAGS}
+              columns={[
+                { key: "hashtag", label: "Hashtag" },
+                { key: "publicacions", label: "Posts" },
+                { key: "visualitzacions", label: "Visualitzacions", render: (r) => formatParticipationNumber(r.visualitzacions) },
+                { key: "likes", label: "M'agrada", render: (r) => formatParticipationNumber(r.likes) },
+              ]}
+            />
+          </div>
+
+          <section className="bossKpiGrid audited">
+            {BOSS_SOCIAL_REEL_KPIS.slice(0, 6).map((item) => (
+              <BossBigNumber key={item.label} label={item.label} value={typeof item.value === "number" ? formatParticipationNumber(item.value) : item.value} hint={item.delta} />
+            ))}
+          </section>
+
+          <div className="bossGrid two">
+            <BossMiniTable
+              title="Top Reels per abast"
+              rows={BOSS_SOCIAL_TOP_REELS}
+              columns={[
+                { key: "date", label: "Data", render: (r) => formatCompactDate(r.date) },
+                { key: "label", label: "Reel" },
+                { key: "visualitzacions", label: "Visualitzacions", render: (r) => formatParticipationNumber(r.visualitzacions) },
+                { key: "abast", label: "Abast", render: (r) => formatParticipationNumber(r.abast) },
+                { key: "compartits", label: "Compartit", render: (r) => formatParticipationNumber(r.compartits) },
+                { key: "engagement", label: "Eng.", render: (r) => `${r.engagement}%` },
+              ]}
+            />
+            <BossHorizontalMetric
+              title="Comparativa d'interacció"
+              data={[
+                { name: "Interaccions totals", value: 29120 },
+                { name: "Interaccions en Reels", value: 13030 },
+                { name: "Comparticions posts", value: 8602 },
+                { name: "Comparticions Reels", value: 2130 },
+                { name: "Comentaris posts", value: 326 },
+                { name: "Comentaris Reels", value: 168 },
+              ]}
+            />
+          </div>
+
+          <section className="bossKpiGrid audited">
+            {BOSS_SOCIAL_STORY_KPIS.map((item) => (
+              <BossBigNumber key={item.label} label={item.label} value={typeof item.value === "number" ? formatParticipationNumber(item.value) : item.value} hint={item.delta} />
+            ))}
+          </section>
+
+          <div className="bossGrid two">
+            <BossMiniTable
+              title="Top històries per abast"
+              rows={BOSS_SOCIAL_TOP_STORIES}
+              columns={[
+                { key: "date", label: "Data", render: (r) => formatCompactDate(r.date) },
+                { key: "label", label: "Història" },
+                { key: "impressions", label: "Impressions", render: (r) => formatParticipationNumber(r.impressions) },
+                { key: "abast", label: "Abast", render: (r) => formatParticipationNumber(r.abast) },
+                { key: "respostes", label: "Resp." },
+              ]}
+            />
+            <section className="bossPanel bossInsightPanel">
+              <h2>Decisions per al segon semestre</h2>
+              <p><b>Reels:</b> incrementar producció i reforçar col·laboracions amb creadors. És el format amb més abast nou i encara té poc pes dins el total de continguts.</p>
+              <p><b>Stories:</b> mantenir cobertura diària i republicació de comunitat, però aplicar criteri editorial més selectiu en moments estratègics.</p>
+              <p><b>Conversió:</b> cada peça forta hauria d'enllaçar amb una pàgina de programa o inscripció per poder creuar xarxes, Plausible i assistència.</p>
+            </section>
+          </div>
+        </>
+      )}
+
+      {section === "boss_voluntariat" && (
+        <>
+          <section className="bossKpiGrid audited">
+            <BossBigNumber label="Persones inscrites" value="501" hint="Base de voluntariat" />
+            <BossBigNumber label="Assignacions" value="312" hint="No equival a persones úniques" />
+            <BossBigNumber label="Activitats cobertes" value="148" hint="Abast operatiu" />
+            <BossBigNumber label="Hores registrades" value="981,75 h" hint="Dedicació documentada" />
+            <BossBigNumber label="Persones activades" value="110" hint="Amb activitat registrada" />
+            <BossBigNumber label="Elegibles ≥20 h" value="8" hint="No equival a certificats emesos" />
+          </section>
+          <div className="bossGrid two">
+            <TypeDonut title="Perfil disponible" data={{ "Ciutadania": 203, "Estudiants / júnior": 157, "Professionals sènior": 141 }} />
+            <BossHorizontalMetric title="Hores per districte destacades" data={[{ name: "Eixample", value: 547.5 }, { name: "Ciutat Vella", value: 97 }, { name: "Sant Martí", value: 67 }, { name: "Sants-Montjuïc", value: 61 }]} suffix=" h" />
+            <section className="bossPanel bossInsightPanel"><h2>Cautela metodològica</h2><p>Assignacions no són persones úniques. Elegibilitat potencial de certificat no vol dir certificat expedit. El tancament anual hauria d’incorporar rol, idiomes, districte, disponibilitat, hores validades i certificat emès.</p></section>
+          </div>
+        </>
+      )}
+
+      {section === "boss_tracabilitat" && (
+        <>
+          <section className="bossKpiGrid audited">
+            <BossBigNumber label="Indicadors crítics" value="12" hint="Denominació única" />
+            <BossBigNumber label="Tall principal" value="30/06/2026" hint="Període 1S" />
+            <BossBigNumber label="Regla" value="No sumar" hint="Magnituds no additives" />
+            <BossBigNumber label="Fonts" value="9" hint="Gestor, Plausible, Metricool, Còsmica, social, pressupost, voluntariat..." />
+          </section>
+          <BossMiniTable
+            title="Matriu de consistència de xifres"
+            rows={[
+              { indicador: "298", nom: "Propostes iniciades", font: "Excel oficial · dates", exclusio: "Propostes sense inici al semestre" },
+              { indicador: "1.084", nom: "Passis iniciats", font: "TOTAL PASSIS · dates", exclusio: "Futurs, 2025 i dates anòmales" },
+              { indicador: "6.020", nom: "Inscripcions", font: "INSCRIPCIONS · tall semestral", exclusio: "Audiència i visitants no inscrits" },
+              { indicador: "74,2%", nom: "Ocupació comparable", font: "Aforament + assistència", exclusio: "Casos sense ambdós camps" },
+              { indicador: "10,2%", nom: "Absentisme comparable", font: "Inscripció + assistència", exclusio: "Casos no comparables" },
+              { indicador: "384.732", nom: "Abast audiovisual", font: "14 IDs validats", exclusio: "Assistència física" },
+              { indicador: "901", nom: "Passis territorialitzats", font: "Districte informat", exclusio: "Audiovisual i sense districte" },
+              { indicador: "9,16/10", nom: "Valoració global", font: "25 enquestes vàlides", exclusio: "No-respostes" },
+              { indicador: "312", nom: "Assignacions de voluntariat", font: "Base de voluntariat", exclusio: "No interpretar com a persones" },
+              { indicador: "8", nom: "Elegibles potencials ≥20 h", font: "Hores registrades", exclusio: "No equival a certificats emesos" },
+            ]}
+            columns={[{ key: "indicador", label: "Xifra" }, { key: "nom", label: "Denominació única" }, { key: "font", label: "Font" }, { key: "exclusio", label: "Exclusions" }]}
+          />
+          <section className="bossPanel bossInsightPanel"><h2>Control final</h2><p>Si es modifica una xifra en portada, resum o presentació, cal actualitzar simultàniament el capítol corresponent, les conclusions i aquesta matriu.</p></section>
+        </>
+      )}
 
       {section === "boss_pressupost" && <BossBudgetPanel activityRows={filteredRows} />}
 
