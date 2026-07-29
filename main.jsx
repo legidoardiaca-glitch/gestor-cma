@@ -822,6 +822,13 @@ function getNavInitial(label) {
     "Clipping / Premsa": "Cl",
     Pressupost: "€",
     Participació: "Pa",
+    "Resum BOSS": "RB",
+    "Programa": "Pr",
+    "Assistència": "As",
+    "Públic inscrit": "Pi",
+    "Territori": "Te",
+    "Comunicació": "Co",
+    "Qualitat dades": "Q",
   };
 
   return special[clean] || clean.slice(0, 2).toUpperCase();
@@ -852,7 +859,16 @@ function getVisibleNavItems(role) {
   }
 
   if (normalizedRole === "data_informe_boss") {
-    return allItems;
+    return [
+      ["boss_resum", "Resum BOSS"],
+      ["boss_programa", "Programa"],
+      ["boss_assistencia", "Assistència"],
+      ["boss_inscripcions", "Públic inscrit"],
+      ["boss_territori", "Territori"],
+      ["boss_comunicacio", "Comunicació"],
+      ["boss_pressupost", "Pressupost"],
+      ["boss_qualitat", "Qualitat dades"],
+    ];
   }
 
   if (normalizedRole === "clipping") {
@@ -901,6 +917,14 @@ function getViewExportLabel(view) {
     espais: "Espais",
     inscripcions: "Dades inscripcions",
     participacio: "Participació",
+    boss_resum: "Resum BOSS",
+    boss_programa: "Programa BOSS",
+    boss_assistencia: "Assistencia BOSS",
+    boss_inscripcions: "Public inscrit BOSS",
+    boss_territori: "Territori BOSS",
+    boss_comunicacio: "Comunicacio BOSS",
+    boss_pressupost: "Pressupost BOSS",
+    boss_qualitat: "Qualitat dades BOSS",
   };
 
   return labels[view] || view || "vista";
@@ -4742,6 +4766,502 @@ function ClippingView() {
   );
 }
 
+
+const BOSS_COSMICA_KPIS = [
+  { label: "Notes de premsa", value: 20, hint: "1 gener – 30 juny" },
+  { label: "Rodes i presentacions", value: 9, hint: "gestionades" },
+  { label: "Butlletins", value: 20, hint: "setmanals" },
+  { label: "Subscriptors finals", value: 5644, hint: "+376,3%" },
+  { label: "Obertura mitjana", value: 65.85, suffix: "%", hint: "newsletter" },
+  { label: "Clics totals", value: 13953, hint: "butlletins" },
+];
+
+const BOSS_COSMICA_ACTIONS = [
+  { date: "2026-01-13", type: "Nota de premsa", label: "Presentació programació" },
+  { date: "2026-01-30", type: "Nota de premsa", label: "Llum BCN" },
+  { date: "2026-02-06", type: "Newsletter", label: "Butlletí #1" },
+  { date: "2026-02-14", type: "Nota de premsa", label: "Gran Maqueta Barcelona" },
+  { date: "2026-03-04", type: "Nota de premsa", label: "Març · Les Corts" },
+  { date: "2026-04-01", type: "Nota de premsa", label: "Abril · Sants-Montjuïc" },
+  { date: "2026-04-13", type: "Nota de premsa", label: "Acte institucional" },
+  { date: "2026-05-07", type: "Nota de premsa", label: "Barcelona 2035" },
+  { date: "2026-05-27", type: "Nota de premsa", label: "La construcció de la metròpoli" },
+  { date: "2026-06-01", type: "Nota de premsa", label: "Juny · Horta-Guinardó" },
+  { date: "2026-06-07", type: "Nota de premsa", label: "La ciutat que volem" },
+  { date: "2026-06-11", type: "Nota de premsa", label: "Cupó ONCE" },
+  { date: "2026-06-25", type: "Nota de premsa", label: "Internalities + Arquitectura premiada" },
+  { date: "2026-06-29", type: "Newsletter", label: "Butlletí #20" },
+];
+
+const BOSS_BRANDED_IMPACTS = [
+  "La Positiva",
+  "Le Cool",
+  "Diario Design",
+  "Lightecture",
+  "On Diseño",
+  "Diseño Interior",
+  "Architectural Digest",
+  "Time Out",
+  "ElDiario.es",
+  "Tot Barcelona",
+  "Mammaproof",
+  "Sortir amb nens",
+];
+
+function bossInCutoff(row, cutoffDate) {
+  const start = isValidDateString(row?.dataInici) ? row.dataInici : "";
+  return !start || !cutoffDate || start <= cutoffDate;
+}
+
+function bossIsFinished(row, cutoffDate) {
+  const end = isValidDateString(row?.dataFinal) ? row.dataFinal : row?.dataInici;
+  return isValidDateString(end) && (!cutoffDate || end <= cutoffDate);
+}
+
+function bossIsPaid(row) {
+  const text = normalizeLooseText(`${row?.entrada || ""} ${row?.infoInscripcio || ""}`);
+  if (!text) return "Sense dades";
+  if (text.includes("gratuit") || text.includes("gratuït") || text.includes("lliure") || text.includes("free")) return "Gratuïta";
+  if (text.includes("pagament") || text.includes("preu") || text.includes("€") || text.includes("euro")) return "De pagament";
+  return "Sense dades";
+}
+
+function bossTimeBand(row) {
+  const minutes = parseTimeToMinutes(row?.horaInici);
+  if (minutes === null) return row?.franjaHoraria || "Sense franja";
+  const hour = minutes / 60;
+  if (hour < 10) return "Primera hora";
+  if (hour < 14) return "Matí";
+  if (hour < 17) return "Migdia";
+  if (hour < 20) return "Tarda";
+  return "Vespre / nit";
+}
+
+function bossHasAccessibility(row) {
+  return Boolean(
+    row?.accessRadioGuia ||
+    row?.accessSubtitulacio ||
+    row?.accessLlenguaSignes ||
+    row?.accessBraille ||
+    row?.accessLecturaFacil ||
+    row?.accessMobilitatReduida ||
+    row?.accessDetalls
+  );
+}
+
+function bossSustainabilityLabel(row) {
+  const text = normalizeLooseText(`${row?.sostenible || ""} ${row?.sostenibilitat || ""} ${row?.entradetaCat || ""} ${row?.categoria || ""}`);
+  if (text.includes("sosten")) return "Amb criteri sostenible";
+  return "Sense dada explícita";
+}
+
+function bossLanguageData(rows) {
+  return {
+    "Català": rows.filter((row) => row.idiomaCatala).length,
+    "Castellà": rows.filter((row) => row.idiomaCastella).length,
+    "Anglès": rows.filter((row) => row.idiomaAngles).length,
+    "Francès": rows.filter((row) => row.idiomaFrances).length,
+    "Sense idioma marcat": rows.filter((row) => !row.idiomaCatala && !row.idiomaCastella && !row.idiomaAngles && !row.idiomaFrances).length,
+  };
+}
+
+function bossIsAudiovisual(row) {
+  const text = normalizeLooseText(`${row?.categoria || ""} ${row?.modalitat || ""} ${row?.assistencia || ""} ${row?.entrada || ""} ${row?.titol || ""}`);
+  return ["audiovisual", "stream", "streaming", "online", "digital", "video", "visualitz", "reproduccions", "youtube", "webinar"].some((term) => text.includes(term));
+}
+
+function bossParticipationScope(participacio, cutoffDate) {
+  return participacio.filter((row) => bossInCutoff(row, cutoffDate));
+}
+
+function bossAbsenteeismByCategory(rows) {
+  return aggregateParticipationBy(rows.filter((row) => row.teInscripcions && row.hasInscritsData && row.hasVisitantsData), (row) => row.categoria, 12)
+    .map((item) => ({
+      ...item,
+      absents: Math.max((item.inscrits || 0) - (item.visitants || 0), 0),
+      absentisme: item.inscrits > 0 ? (Math.max(item.inscrits - item.visitants, 0) / item.inscrits) * 100 : 0,
+      ocupacio: item.aforament > 0 ? (item.visitants / item.aforament) * 100 : 0,
+    }))
+    .sort((a, b) => b.absentisme - a.absentisme);
+}
+
+function bossCountPercentData(rows, labelFn) {
+  const counts = countBy(rows.map((row) => ({ label: labelFn(row) || "Sense dades" })), "label");
+  return Object.fromEntries(Object.entries(counts).map(([key, value]) => [key, value]));
+}
+
+function bossPercent(value, total) {
+  if (!total) return "0%";
+  return `${Math.round((value / total) * 100)}%`;
+}
+
+function BossBigNumber({ label, value, hint, tone = "blue" }) {
+  return (
+    <div className={`bossBigNumber ${tone}`}>
+      <span>{label}</span>
+      <strong>{value}</strong>
+      {hint && <em>{hint}</em>}
+    </div>
+  );
+}
+
+function BossMiniTable({ title, rows, columns }) {
+  return (
+    <section className="bossPanel bossTablePanel">
+      <div className="bossPanelHead">
+        <h2>{title}</h2>
+        <span>{rows.length} registres</span>
+      </div>
+      <div className="bossTableWrap">
+        <table className="bossTable">
+          <thead>
+            <tr>{columns.map((column) => <th key={column.key}>{column.label}</th>)}</tr>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => (
+              <tr key={`${row.id || row.name || row.label || index}-${index}`}>
+                {columns.map((column) => <td key={column.key}>{column.render ? column.render(row, index) : row[column.key]}</td>)}
+              </tr>
+            ))}
+            {!rows.length && <tr><td colSpan={columns.length}>Sense dades amb els filtres actuals.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function BossHorizontalMetric({ title, data, valueKey = "value", labelKey = "name", suffix = "" }) {
+  const entries = Array.isArray(data) ? data.slice(0, 12) : toChartEntries(data, 12);
+  const max = Math.max(...entries.map((item) => Number(item[valueKey]) || 0), 1);
+  return (
+    <section className="bossPanel">
+      <div className="bossPanelHead">
+        <h2>{title}</h2>
+        <span>Top {entries.length}</span>
+      </div>
+      <div className="bossMetricList">
+        {entries.map((item, index) => {
+          const value = Number(item[valueKey]) || 0;
+          return (
+            <div className="bossMetricRow" key={`${item[labelKey]}-${index}`}>
+              <div>
+                <b>{String(item[labelKey] || "Sense dades")}</b>
+                <span>{formatParticipationNumber ? formatParticipationNumber(value) : value}{suffix}</span>
+              </div>
+              <i><em style={{ width: `${(value / max) * 100}%` }} /></i>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function BossFilters({ cutoffDate, setCutoffDate, filters, setFilters, options }) {
+  function update(key, value) {
+    setFilters((current) => ({ ...current, [key]: value }));
+  }
+
+  return (
+    <section className="bossFilters noExport">
+      <div className="bossCutoffBox">
+        <span>Data de tall</span>
+        <input type="date" value={cutoffDate} onChange={(event) => setCutoffDate(event.target.value)} />
+        <button type="button" onClick={() => setCutoffDate("2026-06-30")}>30/06</button>
+      </div>
+      <label><span>ABC</span><select value={filters.modalitat} onChange={(e) => update("modalitat", e.target.value)}><option value="all">Totes</option>{options.modalitats.map((item) => <option key={item} value={item}>Modalitat {item}</option>)}</select></label>
+      <label><span>Responsable</span><select value={filters.manager} onChange={(e) => update("manager", e.target.value)}><option value="all">Totes</option>{options.managers.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>
+      <label><span>Districte</span><select value={filters.district} onChange={(e) => update("district", e.target.value)}><option value="all">Tots</option>{options.districts.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+      <label><span>Categoria</span><select value={filters.category} onChange={(e) => update("category", e.target.value)}><option value="all">Totes</option>{options.categories.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+      <label><span>Dades</span><select value={filters.data} onChange={(e) => update("data", e.target.value)}><option value="all">Totes</option><option value="inscripcions">Amb inscripcions</option><option value="aforament">Amb aforament</option><option value="pagament">De pagament</option><option value="gratis">Gratuïtes</option><option value="access">Amb accessibilitat</option></select></label>
+      <button type="button" onClick={() => setFilters({ modalitat: "all", manager: "all", district: "all", category: "all", data: "all" })}>Netejar</button>
+    </section>
+  );
+}
+
+function BossDataView({ section, rows, inscripcions = [], participacio = [], apiSpaces = [] }) {
+  const [cutoffDate, setCutoffDate] = useState("2026-06-30");
+  const [filters, setFilters] = useState({ modalitat: "all", manager: "all", district: "all", category: "all", data: "all" });
+
+  const publishedCutoffRows = useMemo(() => rows.filter((row) => row.importar && bossInCutoff(row, cutoffDate)), [rows, cutoffDate]);
+  const options = useMemo(() => ({
+    modalitats: Array.from(new Set(publishedCutoffRows.map((row) => getModalitatKey(row.modalitat)).filter(Boolean))).sort(),
+    managers: Array.from(new Map(publishedCutoffRows.map((row) => [getManagerKey(row.encarregada), getManagerLabel(row.encarregada)]).filter(([key]) => key)).entries()).map(([key, label]) => ({ key, label })).sort((a, b) => a.label.localeCompare(b.label, "ca")),
+    districts: Array.from(new Set(publishedCutoffRows.map((row) => row.districte).filter(Boolean))).sort((a, b) => a.localeCompare(b, "ca")),
+    categories: Array.from(new Set(publishedCutoffRows.map((row) => row.categoria).filter(Boolean))).sort((a, b) => a.localeCompare(b, "ca")),
+  }), [publishedCutoffRows]);
+
+  const filteredRows = useMemo(() => publishedCutoffRows.filter((row) => {
+    const matchesModalitat = filters.modalitat === "all" || getModalitatKey(row.modalitat) === filters.modalitat;
+    const matchesManager = filters.manager === "all" || getManagerKey(row.encarregada) === filters.manager;
+    const matchesDistrict = filters.district === "all" || row.districte === filters.district;
+    const matchesCategory = filters.category === "all" || row.categoria === filters.category;
+    const matchesData =
+      filters.data === "all" ||
+      (filters.data === "inscripcions" && row.enllacInscripcions) ||
+      (filters.data === "aforament" && row.aforament) ||
+      (filters.data === "pagament" && bossIsPaid(row) === "De pagament") ||
+      (filters.data === "gratis" && bossIsPaid(row) === "Gratuïta") ||
+      (filters.data === "access" && bossHasAccessibility(row));
+    return matchesModalitat && matchesManager && matchesDistrict && matchesCategory && matchesData;
+  }), [publishedCutoffRows, filters]);
+
+  const idWebSet = useMemo(() => new Set(filteredRows.map((row) => row.idWeb).filter(Boolean)), [filteredRows]);
+  const idWebToActivity = useMemo(() => {
+    const map = new Map();
+    filteredRows.forEach((row) => { if (row.idWeb && !map.has(row.idWeb)) map.set(row.idWeb, row); });
+    return map;
+  }, [filteredRows]);
+  const filteredInscripcions = useMemo(() => inscripcions.filter((row) => row.idWeb && idWebSet.has(row.idWeb)), [inscripcions, idWebSet]);
+  const filteredParticipacio = useMemo(() => bossParticipationScope(participacio, cutoffDate).filter((row) => {
+    const matchesModalitat = filters.modalitat === "all" || getModalitatKey(row.modalitat) === filters.modalitat;
+    const matchesManager = filters.manager === "all" || getManagerKey(row.encarregada) === filters.manager;
+    const matchesDistrict = filters.district === "all" || row.districte === filters.district;
+    const matchesCategory = filters.category === "all" || row.categoria === filters.category;
+    return matchesModalitat && matchesManager && matchesDistrict && matchesCategory;
+  }), [participacio, cutoffDate, filters]);
+
+  const finishedRows = filteredRows.filter((row) => bossIsFinished(row, cutoffDate));
+  const physicalRows = filteredParticipacio.filter((row) => !bossIsAudiovisual(row));
+  const audiovisualRows = filteredParticipacio.filter(bossIsAudiovisual);
+  const physicalVisitors = sumParticipation(physicalRows, "visitants");
+  const audiovisualVisitors = sumParticipation(audiovisualRows, "visitants");
+  const inscrits = filteredInscripcions.reduce((sum, row) => sum + (row.entrades || 1), 0);
+  const passisAmbInscripcions = filteredRows.filter((row) => row.enllacInscripcions).length;
+  const passisAmbAforament = filteredRows.filter((row) => row.aforament).length;
+  const absentismeRows = filteredParticipacio.filter((row) => row.teInscripcions && row.hasInscritsData && row.hasVisitantsData);
+  const inscritsAmbVisitants = sumParticipation(absentismeRows, "inscrits");
+  const visitantsAmbInscrits = sumParticipation(absentismeRows, "visitants");
+  const absentisme = inscritsAmbVisitants ? Math.max(inscritsAmbVisitants - visitantsAmbInscrits, 0) / inscritsAmbVisitants * 100 : 0;
+  const occupancyRows = filteredParticipacio.filter((row) => row.hasAforamentData && row.hasVisitantsData && row.aforament > 0);
+  const ocupacio = sumParticipation(occupancyRows, "aforament") ? sumParticipation(occupancyRows, "visitants") / sumParticipation(occupancyRows, "aforament") * 100 : 0;
+
+  const abcData = countBy(filteredRows.map((row) => ({ modalitat: getModalitatKey(row.modalitat) || "Sense ABC" })), "modalitat");
+  const managerData = countBy(filteredRows.map((row) => ({ manager: getManagerLabel(row.encarregada) })), "manager");
+  const districtData = countBy(filteredRows, "districte");
+  const categoryData = countBy(filteredRows, "categoria");
+  const franjaData = bossCountPercentData(filteredRows, bossTimeBand);
+  const paidData = bossCountPercentData(filteredRows, bossIsPaid);
+  const accessData = { "Amb accessibilitat": filteredRows.filter(bossHasAccessibility).length, "Sense / no informada": filteredRows.filter((row) => !bossHasAccessibility(row)).length };
+  const sustainabilityData = bossCountPercentData(filteredRows, bossSustainabilityLabel);
+  const languageData = bossLanguageData(filteredRows);
+  const topPhysical = [...physicalRows].sort((a, b) => b.visitants - a.visitants).slice(0, 10);
+  const topAudiovisual = [...audiovisualRows].sort((a, b) => b.visitants - a.visitants).slice(0, 10);
+  const absenteeismByCategory = bossAbsenteeismByCategory(filteredParticipacio);
+  const topSpaces = countBy(filteredRows, "espai");
+  const spaceCount = uniqueCount(filteredRows, "espai");
+
+  const sectionTitles = {
+    boss_resum: ["Resum executiu BOSS", "Quadre final de lectura: programa publicat, assistència, públic, territori i comunicació fins a data de tall."],
+    boss_programa: ["Programa i passis", "Còmput ABC, responsable, districte, categoria, idioma, accessibilitat, pagament i franja horària."],
+    boss_assistencia: ["Assistència", "Separació entre assistència física i audiovisual, tops i absentisme per tipologia."],
+    boss_inscripcions: ["Públic inscrit", "Perfil de les persones inscrites: districte, gènere, arquitecte/a o no i canal d’arribada."],
+    boss_territori: ["Territori", "Distribució territorial del programa, espais, districtes i relació amb el públic inscrit."],
+    boss_comunicacio: ["Comunicació", "Còsmica, premsa, newsletters, branded content i lectura temporal per vincular-ho amb web i programa."],
+    boss_pressupost: ["Pressupost", "Rànquings econòmics i lectura d’import CAPi amb IVA per a informe."],
+    boss_qualitat: ["Qualitat de dades", "Control de cobertura: què es pot reportar i què falta abans de tancar informe."],
+  };
+  const [title, subtitle] = sectionTitles[section] || sectionTitles.boss_resum;
+
+  return (
+    <div className="bossDataView">
+      <Top title={title} subtitle={subtitle}>
+        <div className="bossTopPill">Perfil · Data informe BOSS</div>
+      </Top>
+
+      <BossFilters cutoffDate={cutoffDate} setCutoffDate={setCutoffDate} filters={filters} setFilters={setFilters} options={options} />
+
+      {section === "boss_resum" && (
+        <>
+          <section className="bossHero">
+            <div>
+              <p className="eyebrow">Informe final · només publicades</p>
+              <h2>{formatCompactDate(cutoffDate)}</h2>
+              <p>{filteredRows.length} passis publicats analitzats, {finishedRows.length} finalitzats i {uniqueCount(filteredRows, "id")} propostes actives.</p>
+            </div>
+            <div className="bossHeroNumbers">
+              <BossBigNumber label="Passis" value={filteredRows.length} tone="blue" />
+              <BossBigNumber label="Finalitzats" value={finishedRows.length} tone="green" />
+              <BossBigNumber label="Visitants físics" value={formatParticipationNumber(physicalVisitors)} tone="pink" />
+              <BossBigNumber label="Audiovisual" value={formatParticipationNumber(audiovisualVisitors)} tone="yellow" />
+            </div>
+          </section>
+          <section className="bossKpiGrid">
+            <BossBigNumber label="Activitats web" value={uniqueCount(filteredRows, "idWeb")} hint={`${bossPercent(uniqueCount(filteredRows, "idWeb"), filteredRows.length)} sobre passis`} />
+            <BossBigNumber label="Espais" value={spaceCount} />
+            <BossBigNumber label="Districtes" value={uniqueCount(filteredRows, "districte")} />
+            <BossBigNumber label="Inscrits" value={formatParticipationNumber(inscrits)} />
+            <BossBigNumber label="Ocupació" value={formatParticipationPercent(ocupacio)} hint="visitants / aforament" />
+            <BossBigNumber label="Absentisme" value={formatParticipationPercent(absentisme)} hint="inscrits vs visitants" />
+          </section>
+          <div className="bossGrid two">
+            <TypeDonut title="Programa per ABC" data={abcData} />
+            <MonthActivityInscriptionChart title="Passis vs inscripcions per mes" activitiesData={countBy(filteredRows.filter((row) => isValidDateString(row.dataInici)).map((row) => ({ mes: getMonthKey(row.dataInici) })), "mes")} inscriptionsData={getInscriptionsByMonth(filteredInscripcions, idWebToActivity)} />
+            <BossHorizontalMetric title="Top 10 assistència física" data={topPhysical.map((row) => ({ name: row.titol || row.idIntern || row.idWeb, value: row.visitants || 0 }))} />
+            <BossHorizontalMetric title="Top 10 audiovisual" data={topAudiovisual.map((row) => ({ name: row.titol || row.idIntern || row.idWeb, value: row.visitants || 0 }))} />
+          </div>
+        </>
+      )}
+
+      {section === "boss_programa" && (
+        <>
+          <section className="bossKpiGrid">
+            <BossBigNumber label="Amb inscripcions" value={passisAmbInscripcions} hint={bossPercent(passisAmbInscripcions, filteredRows.length)} />
+            <BossBigNumber label="Amb aforament" value={passisAmbAforament} hint={bossPercent(passisAmbAforament, filteredRows.length)} />
+            <BossBigNumber label="Gratuïtes" value={paidData["Gratuïta"] || 0} hint={bossPercent(paidData["Gratuïta"] || 0, filteredRows.length)} />
+            <BossBigNumber label="Amb accessibilitat" value={accessData["Amb accessibilitat"]} hint={bossPercent(accessData["Amb accessibilitat"], filteredRows.length)} />
+          </section>
+          <div className="bossGrid three">
+            <TypeDonut title="ABC" data={abcData} />
+            <DistrictBars title="Passis per districte" data={districtData} />
+            <ManagerBars title="Passis per responsable" data={managerData} />
+            <CompactRankList title="Categories" data={categoryData} icon="◩" />
+            <TypeDonut title="Idiomes marcats" data={languageData} />
+            <TypeDonut title="Accessibilitat" data={accessData} />
+            <TypeDonut title="Pagament" data={paidData} />
+            <CompactRankList title="Franja horària" data={franjaData} icon="◷" />
+            <TypeDonut title="Sostenibilitat" data={sustainabilityData} />
+          </div>
+        </>
+      )}
+
+      {section === "boss_assistencia" && (
+        <>
+          <section className="bossKpiGrid">
+            <BossBigNumber label="Assistència física" value={formatParticipationNumber(physicalVisitors)} />
+            <BossBigNumber label="Audiovisual" value={formatParticipationNumber(audiovisualVisitors)} />
+            <BossBigNumber label="Ocupació" value={formatParticipationPercent(ocupacio)} />
+            <BossBigNumber label="Absentisme" value={formatParticipationPercent(absentisme)} />
+          </section>
+          <div className="bossGrid two">
+            <BossMiniTable title="Top 10 assistència física" rows={topPhysical} columns={[{ key: "rank", label: "#", render: (_, i) => i + 1 }, { key: "titol", label: "Activitat", render: (r) => <><strong>{r.titol || "Sense títol"}</strong><span>{r.categoria} · {r.districte}</span></> }, { key: "visitants", label: "Visitants", render: (r) => formatParticipationNumber(r.visitants) }]} />
+            <BossMiniTable title="Top 10 audiovisual" rows={topAudiovisual} columns={[{ key: "rank", label: "#", render: (_, i) => i + 1 }, { key: "titol", label: "Activitat", render: (r) => <><strong>{r.titol || "Sense títol"}</strong><span>{r.categoria} · {r.districte}</span></> }, { key: "visitants", label: "Visualitzacions", render: (r) => formatParticipationNumber(r.visitants) }]} />
+            <BossMiniTable title="Absentisme per categoria" rows={absenteeismByCategory} columns={[{ key: "name", label: "Categoria" }, { key: "inscrits", label: "Inscrits", render: (r) => formatParticipationNumber(r.inscrits) }, { key: "visitants", label: "Visitants", render: (r) => formatParticipationNumber(r.visitants) }, { key: "absentisme", label: "% absentisme", render: (r) => formatParticipationPercent(r.absentisme) }, { key: "ocupacio", label: "% ocupació", render: (r) => formatParticipationPercent(r.ocupacio) }]} />
+            <TypeDonut title="Assistència física vs audiovisual" data={{ "Física": physicalVisitors, "Audiovisual": audiovisualVisitors }} />
+          </div>
+        </>
+      )}
+
+      {section === "boss_inscripcions" && (
+        <div className="bossGrid three">
+          <TypeDonut title="Gènere" data={countBy(filteredInscripcions, "genere")} />
+          <TypeDonut title="Arquitecte/a o no" data={{ "Arquitectes": filteredInscripcions.filter((row) => normalizeLooseText(row.esArquitecte).includes("yes") || normalizeLooseText(row.esArquitecte).includes("si")).length, "No / sense resposta": filteredInscripcions.filter((row) => !(normalizeLooseText(row.esArquitecte).includes("yes") || normalizeLooseText(row.esArquitecte).includes("si"))).length }} />
+          <DistrictBars title="Districte activitat" data={countBy(filteredInscripcions, "districteActivitat")} />
+          <CompactRankList title="Districte / barri de procedència" data={countBy(filteredInscripcions, "procedenciaDistricte")} icon="⌖" />
+          <CompactRankList title="Com ens han conegut?" data={countBy(filteredInscripcions, "comEnsConeix")} icon="↗" />
+          <SameDistrictDonut rows={filteredInscripcions} />
+        </div>
+      )}
+
+      {section === "boss_territori" && (
+        <>
+          <section className="bossKpiGrid">
+            <BossBigNumber label="Districtes" value={uniqueCount(filteredRows, "districte")} />
+            <BossBigNumber label="Espais" value={spaceCount} />
+            <BossBigNumber label="Espais amb coordenades" value={buildDerivedSpaces(filteredRows, apiSpaces).filter((space) => space.latitud && space.longitud).length} />
+            <BossBigNumber label="Districtes origen públic" value={uniqueCount(filteredInscripcions, "procedenciaDistricte")} />
+          </section>
+          <div className="bossGrid two">
+            <DistrictBars title="Passis per districte" data={districtData} />
+            <DistrictBars title="Inscripcions per districte activitat" data={countBy(filteredInscripcions, "districteActivitat")} />
+            <CompactRankList title="Top espais per passis" data={topSpaces} icon="🏛" />
+            <ProcedenciaDistrictMap title="Procedència del públic inscrit" data={countBy(filteredInscripcions, "procedenciaDistricte")} />
+          </div>
+        </>
+      )}
+
+      {section === "boss_comunicacio" && (
+        <>
+          <section className="bossKpiGrid cosmica">
+            {BOSS_COSMICA_KPIS.map((item) => <BossBigNumber key={item.label} label={item.label} value={`${Number(item.value).toLocaleString("ca-ES")}${item.suffix || ""}`} hint={item.hint} />)}
+          </section>
+          <div className="bossGrid two">
+            <BossMiniTable title="Fites comunicatives Còsmica" rows={BOSS_COSMICA_ACTIONS} columns={[{ key: "date", label: "Data", render: (r) => formatCompactDate(r.date) }, { key: "type", label: "Tipus" }, { key: "label", label: "Acció" }]} />
+            <BossHorizontalMetric title="Branded content / comprovants" data={BOSS_BRANDED_IMPACTS.map((name) => ({ name, value: 1 }))} />
+            <TypeDonut title="Mix d’accions comunicatives" data={{ "Notes de premsa": 20, "Rodes / presentacions": 9, "Butlletins": 20, "Branded content detectat": BOSS_BRANDED_IMPACTS.length }} />
+            <section className="bossPanel bossInsightPanel"><h2>Lectura que ha de donar l’informe</h2><p>Creuar pics de Plausible amb notes de premsa, butlletins, impactes de clipping i activitats destacades. Aquesta versió ja deixa la línia temporal base preparada; quan importem CSV de Plausible i planificació digital, el gràfic passarà a ser automàtic.</p></section>
+          </div>
+        </>
+      )}
+
+      {section === "boss_pressupost" && <BossBudgetPanel activityRows={filteredRows} />}
+
+      {section === "boss_qualitat" && (
+        <>
+          <section className="bossKpiGrid">
+            <BossBigNumber label="Sense aforament" value={filteredRows.filter((row) => !row.aforament).length} />
+            <BossBigNumber label="Sense inscripcions" value={filteredRows.filter((row) => !row.enllacInscripcions).length} />
+            <BossBigNumber label="Sense districte" value={filteredRows.filter((row) => !row.districte).length} />
+            <BossBigNumber label="Sense categoria" value={filteredRows.filter((row) => !row.categoria).length} />
+          </section>
+          <div className="bossGrid two">
+            <TypeDonut title="Cobertura aforament" data={{ "Amb aforament": passisAmbAforament, "Sense aforament": filteredRows.length - passisAmbAforament }} />
+            <TypeDonut title="Cobertura inscripcions" data={{ "Amb inscripció": passisAmbInscripcions, "Sense inscripció": filteredRows.length - passisAmbInscripcions }} />
+            <CompactRankList title="Problemes de qualitat" data={{ "Sense aforament": filteredRows.filter((row) => !row.aforament).length, "Sense inscripcions": filteredRows.filter((row) => !row.enllacInscripcions).length, "Sense districte": filteredRows.filter((row) => !row.districte).length, "Sense categoria": filteredRows.filter((row) => !row.categoria).length, "Sense accessibilitat": filteredRows.filter((row) => !bossHasAccessibility(row)).length, "Sense anglès": filteredRows.filter((row) => !row.idiomaAngles).length }} icon="⚠" />
+            <BossMiniTable title="Fitxes crítiques per completar informe" rows={filteredRows.filter((row) => !row.aforament || !row.districte || !row.categoria || !row.enllacInscripcions).slice(0, 60)} columns={[{ key: "idIntern", label: "ID" }, { key: "titolWeb", label: "Activitat", render: (r) => <><strong>{r.titolWeb || r.titol}</strong><span>{r.categoria || "Sense categoria"} · {r.districte || "Sense districte"}</span></> }, { key: "issues", label: "Pendent", render: (r) => [!r.aforament && "aforament", !r.enllacInscripcions && "inscripció", !r.districte && "districte", !r.categoria && "categoria"].filter(Boolean).join(" · ") }]} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function BossBudgetPanel({ activityRows }) {
+  const [budgetRows, setBudgetRows] = useState([]);
+  const [authorized, setAuthorized] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  async function loadBudget() {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/budget");
+      const data = await response.json();
+      if (response.status === 401) {
+        setAuthorized(false);
+        setBudgetRows([]);
+        return;
+      }
+      if (!response.ok || !data.ok) throw new Error(data.error || "No s'ha pogut carregar pressupost");
+      setBudgetRows(data.rows || []);
+      setAuthorized(true);
+    } catch (err) {
+      setError(err.message || "Error carregant pressupost");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { loadBudget(); }, []);
+
+  const proposals = useMemo(() => buildBudgetModel(budgetRows, activityRows), [budgetRows, activityRows]);
+  const top20 = useMemo(() => [...proposals].sort((a, b) => b.amountVat - a.amountVat).slice(0, 20), [proposals]);
+  const byCategory = useMemo(() => groupBudgetBy(proposals, (item) => item.category), [proposals]);
+  const totalVat = sumBudget(proposals, "amountVat");
+  const totalNoVat = sumBudget(proposals, "amountNoVat");
+
+  if (loading) return <div className="budgetLoading">Carregant pressupost BOSS...</div>;
+  if (!authorized) return <BudgetAccess onUnlocked={loadBudget} />;
+
+  return (
+    <>
+      {error && <div className="budgetError">{error}</div>}
+      <section className="bossKpiGrid">
+        <BossBigNumber label="CAPi amb IVA" value={formatBudgetCurrency(totalVat, true)} />
+        <BossBigNumber label="CAPi sense IVA" value={formatBudgetCurrency(totalNoVat, true)} />
+        <BossBigNumber label="Propostes amb pressupost" value={proposals.filter((p) => p.hasBudget).length} />
+        <BossBigNumber label="Cost mitjà" value={formatBudgetCurrency(proposals.length ? totalVat / proposals.length : 0, true)} />
+      </section>
+      <div className="bossGrid two">
+        <BossMiniTable title="Top 20 import CAPi amb IVA" rows={top20} columns={[{ key: "rank", label: "#", render: (_, i) => i + 1 }, { key: "title", label: "Proposta", render: (r) => <><strong>{r.title}</strong><span>{r.id} · {r.manager} · {r.category}</span></> }, { key: "amountVat", label: "Amb IVA", render: (r) => formatBudgetCurrency(r.amountVat) }, { key: "amountNoVat", label: "Sense IVA", render: (r) => formatBudgetCurrency(r.amountNoVat) }]} />
+        <BudgetHorizontalBars title="Pressupost per categoria" subtitle="Import CAPi amb IVA agrupat." data={byCategory} valueKey="amountVat" maxItems={12} />
+      </div>
+    </>
+  );
+}
+
 function LoginScreen({ userName, setUserName, role, setRole, onEnter }) {
   return (
     <div className="loginScreen">
@@ -6950,6 +7470,15 @@ function App() {
         )}
         {(role === "direccio" || role === "admin") && (
           <DataScopeControl dataScope={dataScope} setDataScope={setDataScope} rows={rows} />
+        )}
+        {role === "data_informe_boss" && view.startsWith("boss_") && (
+          <BossDataView
+            section={view}
+            rows={rows}
+            inscripcions={inscripcions}
+            participacio={participacio}
+            apiSpaces={apiSpaces}
+          />
         )}
         {view === "dashboard" && <DashboardView rows={scopedRows} inscripcions={inscripcions} />}
         {view === "clipping" && <ClippingView />}
@@ -12068,6 +12597,346 @@ body, button, input, select, textarea { font-family: Montserrat, Arial, sans-ser
   .participacioKpis,
   .participacioCharts,
   .participacioColumns {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+/* DATA INFORME BOSS */
+.bossDataView {
+  display: grid;
+  gap: 22px;
+}
+
+.bossTopPill {
+  background: #111;
+  color: #fff;
+  border-radius: 999px;
+  padding: 10px 14px;
+  font-weight: 900;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+
+.bossFilters {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: 1.4fr repeat(5, minmax(150px, 1fr)) auto;
+  gap: 10px;
+  align-items: end;
+  background: rgba(247, 247, 245, .92);
+  backdrop-filter: blur(16px);
+  border: 1px solid #e4e4dd;
+  border-radius: 26px;
+  padding: 14px;
+  box-shadow: 0 20px 40px rgba(0,0,0,.06);
+}
+
+.bossFilters label,
+.bossCutoffBox {
+  display: grid;
+  gap: 6px;
+}
+
+.bossFilters span,
+.bossCutoffBox span {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  font-weight: 900;
+  color: #666;
+}
+
+.bossFilters input,
+.bossFilters select {
+  width: 100%;
+  border: 1px solid #d9d9d2;
+  border-radius: 16px;
+  background: #fff;
+  padding: 12px;
+  font-weight: 800;
+}
+
+.bossCutoffBox {
+  grid-template-columns: 1fr auto;
+}
+
+.bossCutoffBox span { grid-column: 1 / -1; }
+
+.bossFilters button {
+  border: 0;
+  border-radius: 16px;
+  background: #111;
+  color: #fff;
+  padding: 12px 14px;
+  font-weight: 900;
+}
+
+.bossHero {
+  display: grid;
+  grid-template-columns: .85fr 1.15fr;
+  gap: 18px;
+  align-items: stretch;
+  background: #111;
+  color: #fff;
+  border-radius: 34px;
+  padding: 28px;
+  min-height: 260px;
+  overflow: hidden;
+  position: relative;
+}
+
+.bossHero::after {
+  content: "";
+  position: absolute;
+  right: -90px;
+  top: -90px;
+  width: 280px;
+  height: 280px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,228,94,.75), rgba(255,99,146,.12) 60%, transparent 70%);
+}
+
+.bossHero h2 {
+  margin: 0;
+  font-size: clamp(42px, 6vw, 92px);
+  letter-spacing: -.08em;
+  line-height: .9;
+}
+
+.bossHero p {
+  max-width: 520px;
+  color: rgba(255,255,255,.72);
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.bossHeroNumbers,
+.bossKpiGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.bossKpiGrid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.bossBigNumber {
+  background: #fff;
+  border: 1px solid #e6e6df;
+  border-radius: 28px;
+  padding: 18px;
+  min-height: 138px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-shadow: 0 18px 35px rgba(0,0,0,.045);
+}
+
+.bossHero .bossBigNumber {
+  background: rgba(255,255,255,.1);
+  color: #fff;
+  border-color: rgba(255,255,255,.16);
+  box-shadow: none;
+}
+
+.bossBigNumber span {
+  color: #70706a;
+  font-size: 11px;
+  font-weight: 950;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+
+.bossHero .bossBigNumber span { color: rgba(255,255,255,.62); }
+
+.bossBigNumber strong {
+  display: block;
+  margin-top: 12px;
+  font-size: clamp(30px, 4.2vw, 58px);
+  line-height: .86;
+  letter-spacing: -.08em;
+  font-weight: 950;
+}
+
+.bossBigNumber em {
+  margin-top: 12px;
+  color: #777;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.bossHero .bossBigNumber em { color: rgba(255,255,255,.68); }
+
+.bossGrid {
+  display: grid;
+  gap: 18px;
+}
+
+.bossGrid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.bossGrid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.bossPanel {
+  background: #fff;
+  border: 1px solid #e6e6df;
+  border-radius: 30px;
+  padding: 20px;
+  box-shadow: 0 18px 35px rgba(0,0,0,.045);
+}
+
+.bossPanelHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: start;
+  margin-bottom: 16px;
+}
+
+.bossPanelHead h2 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -.04em;
+}
+
+.bossPanelHead span {
+  background: #f1f1ec;
+  border-radius: 999px;
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 900;
+  color: #555;
+}
+
+.bossMetricList {
+  display: grid;
+  gap: 14px;
+}
+
+.bossMetricRow {
+  display: grid;
+  gap: 8px;
+}
+
+.bossMetricRow div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bossMetricRow b {
+  max-width: 78%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bossMetricRow span {
+  font-weight: 950;
+}
+
+.bossMetricRow i {
+  display: block;
+  height: 10px;
+  background: #f1f1ec;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.bossMetricRow em {
+  display: block;
+  height: 100%;
+  background: #111;
+  border-radius: 999px;
+}
+
+.bossTableWrap {
+  overflow: auto;
+  max-height: 620px;
+}
+
+.bossTable {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+}
+
+.bossTable th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #111;
+  color: #fff;
+  padding: 11px;
+  text-align: left;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+
+.bossTable td {
+  border-bottom: 1px solid #eeeeea;
+  padding: 12px 11px;
+  vertical-align: top;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.bossTable td strong {
+  display: block;
+  max-width: 420px;
+}
+
+.bossTable td span {
+  display: block;
+  margin-top: 5px;
+  color: #777;
+  font-size: 11px;
+}
+
+.bossInsightPanel {
+  min-height: 300px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: linear-gradient(135deg, #111, #2f2f2c);
+  color: #fff;
+}
+
+.bossInsightPanel h2 {
+  margin: 0 0 14px;
+  font-size: 34px;
+  letter-spacing: -.06em;
+}
+
+.bossInsightPanel p {
+  color: rgba(255,255,255,.74);
+  font-weight: 700;
+  line-height: 1.55;
+}
+
+@media (max-width: 1400px) {
+  .bossFilters,
+  .bossHero,
+  .bossGrid.two,
+  .bossGrid.three,
+  .bossKpiGrid,
+  .bossHeroNumbers {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .bossFilters,
+  .bossHero,
+  .bossGrid.two,
+  .bossGrid.three,
+  .bossKpiGrid,
+  .bossHeroNumbers {
     grid-template-columns: 1fr;
   }
 }
