@@ -4815,10 +4815,11 @@ const BOSS_BRANDED_IMPACTS = [
 ];
 
 const BOSS_PLAUSIBLE_SHARE_URL =
-  "https://plausible.io/share/bcn1015?auth=5aQ1n4ZoDy095uraz96yC&period=day&keybindHint=C&from=2026-01-01&to=2026-07-29&date=2026-05-04";
+  "https://plausible.io/share/bcn1015?auth=5aQ1n4ZoDy095uraz96yC&period=custom&keybindHint=C&from=2026-01-01&to=2026-06-30";
 
+const BOSS_PLAUSIBLE_STATIC_EXPORT_URL = "/data/plausible/bcn1015-2026-01-01-2026-06-30.json";
 const BOSS_PLAUSIBLE_FROM = "2026-01-01";
-const BOSS_PLAUSIBLE_TO = "2026-07-29";
+const BOSS_PLAUSIBLE_TO = "2026-06-30";
 
 const BOSS_DIGITAL_CAMPAIGNS = [
   {
@@ -6269,14 +6270,55 @@ function bossNormalizePlausibleRows(results = []) {
     .filter((row) => isValidDateString(row.date));
 }
 
+async function loadBossPlausibleStaticExport(from, to) {
+  const response = await fetch(BOSS_PLAUSIBLE_STATIC_EXPORT_URL, { cache: "no-store" });
+
+  if (!response.ok) {
+    throw new Error(`No s'ha trobat l'export de Plausible a ${BOSS_PLAUSIBLE_STATIC_EXPORT_URL}`);
+  }
+
+  const data = await response.json();
+  const results = bossNormalizePlausibleRows(data.results || []).filter((row) => {
+    return (!from || row.date >= from) && (!to || row.date <= to);
+  });
+
+  return {
+    ...data,
+    ok: true,
+    source: "static_export",
+    from,
+    to,
+    results,
+  };
+}
+
 async function loadBossPlausibleTimeseries(from, to) {
   const params = new URLSearchParams({ from, to });
-  const response = await fetch(`/api/plausible?${params.toString()}`, { cache: "no-store" });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(data.error || `Plausible no respon: ${response.status}`);
+
+  try {
+    const response = await fetch(`/api/plausible?${params.toString()}`, { cache: "no-store" });
+    const data = await response.json().catch(() => ({}));
+
+    if (response.ok && data.ok && Array.isArray(data.results) && data.results.length) {
+      return { ...data, source: "api" };
+    }
+
+    const staticData = await loadBossPlausibleStaticExport(from, to);
+    return {
+      ...staticData,
+      apiWarning: data.error || "Dades carregades des de l'export CSV de Plausible; API en directe pendent.",
+    };
+  } catch (error) {
+    try {
+      const staticData = await loadBossPlausibleStaticExport(from, to);
+      return {
+        ...staticData,
+        apiWarning: "Dades carregades des de l'export CSV de Plausible; API en directe pendent.",
+      };
+    } catch (staticError) {
+      throw new Error(error.message || staticError.message || "No s'ha pogut carregar Plausible.");
+    }
   }
-  return data;
 }
 
 function bossMergeTrafficCampaignSeries(trafficRows, campaignRows) {
@@ -6375,8 +6417,8 @@ function BossWebCampaignPanel({ cutoffDate }) {
         if (cancelled) return;
         setTraffic(bossNormalizePlausibleRows(data.results || []));
         setTrafficMeta(data);
-        if (data.needsToken) {
-          setTrafficError("Falta PLAUSIBLE_API_KEY a Vercel: es mostra la planificació i el visor Plausible, però no encara la comparativa automàtica.");
+        if (data.apiWarning) {
+          setTrafficError(data.apiWarning);
         }
       } catch (error) {
         if (cancelled) return;
@@ -6445,7 +6487,7 @@ function BossWebCampaignPanel({ cutoffDate }) {
               .then((data) => {
                 setTraffic(bossNormalizePlausibleRows(data.results || []));
                 setTrafficMeta(data);
-                if (data.needsToken) setTrafficError("Falta PLAUSIBLE_API_KEY a Vercel per creuar les sèries automàticament.");
+                if (data.apiWarning) setTrafficError(data.apiWarning);
               })
               .catch((error) => setTrafficError(error.message || "No s'ha pogut carregar Plausible."))
               .finally(() => setLoadingTraffic(false));
@@ -6495,10 +6537,43 @@ function BossWebCampaignPanel({ cutoffDate }) {
           ]}
         />
 
+        <BossMiniTable
+          title="Fonts de trànsit Plausible"
+          rows={trafficMeta?.summary?.topSources || []}
+          columns={[
+            { key: "name", label: "Font" },
+            { key: "visitors", label: "Visitants", render: (r) => formatParticipationNumber(r.visitors || 0) },
+            { key: "bounce_rate", label: "Rebot", render: (r) => `${r.bounce_rate || 0}%` },
+            { key: "visit_duration", label: "Durada", render: (r) => `${r.visit_duration || 0}s` },
+          ]}
+        />
+
+        <BossMiniTable
+          title="UTM campanyes detectades a la web"
+          rows={trafficMeta?.summary?.topUtmCampaigns || []}
+          columns={[
+            { key: "name", label: "Campanya" },
+            { key: "visitors", label: "Visitants", render: (r) => formatParticipationNumber(r.visitors || 0) },
+            { key: "bounce_rate", label: "Rebot", render: (r) => `${r.bounce_rate || 0}%` },
+            { key: "visit_duration", label: "Durada", render: (r) => `${r.visit_duration || 0}s` },
+          ]}
+        />
+
+        <BossMiniTable
+          title="Pàgines més vistes"
+          rows={trafficMeta?.summary?.topPages || []}
+          columns={[
+            { key: "name", label: "Pàgina" },
+            { key: "visitors", label: "Visitants", render: (r) => formatParticipationNumber(r.visitors || 0) },
+            { key: "pageviews", label: "Vistes", render: (r) => formatParticipationNumber(r.pageviews || 0) },
+            { key: "time_on_page", label: "Temps", render: (r) => `${r.time_on_page || 0}s` },
+          ]}
+        />
+
         <section className="bossPanel bossInsightPanel">
           <h2>Com llegir-ho</h2>
           <p>La barra groga és la pressió de campanya normalitzada 0–100. Les línies són visitants i pàgines vistes de Plausible. Quan una pujada de web coincideix amb notes de premsa, newsletters, branded content o planificació digital, el Boss té una evidència clara per explicar l’efecte comunicació.</p>
-          <p>Per fer-ho automàtic al 100%, posa un token de Plausible a Vercel com <b>PLAUSIBLE_API_KEY</b>. El proxy <b>/api/plausible</b> evita CORS i manté el token fora del navegador.</p>
+          <p>Aquesta versió ja pot funcionar sense compte de Plausible gràcies a l'export CSV guardat a <b>/data/plausible</b>. Si més endavant tenim <b>PLAUSIBLE_API_KEY</b>, la mateixa pestanya passarà a dades en directe sense canviar la interfície.</p>
         </section>
       </div>
     </>
