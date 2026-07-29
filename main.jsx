@@ -1,4 +1,4 @@
-  import React, { useEffect, useMemo, useRef, useState } from "react";
+ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -27,6 +27,10 @@ const PARTICIPACIO_CSV_URL =
   "https://docs.google.com/spreadsheets/d/e/2PACX-1vRWPBpxuBECSh1kLS1Vm-gdmOQhWw6_aBUUsjrX3wMZlaL17IsIkhFrSa8ovmbMR-uFL07SeX5ClGOM/pub?gid=953396512&single=true&output=csv";
 
 const PARTICIPACIO_API_URL = "/api/participacio";
+
+const CLIPPING_SUPABASE_URL = import.meta.env.VITE_CLIPPING_SUPABASE_URL || "";
+const CLIPPING_SUPABASE_KEY = import.meta.env.VITE_CLIPPING_SUPABASE_KEY || "";
+const CLIPPING_APP_URL = import.meta.env.VITE_CLIPPING_APP_URL || "";
 
 const CHART_COLORS = [
   "#5AA9E6",
@@ -815,6 +819,7 @@ function getNavInitial(label) {
     Calendari: "C",
     Espais: "E",
     "Dades inscripcions": "I",
+    "Clipping / Premsa": "Cl",
     Pressupost: "€",
     Participació: "Pa",
   };
@@ -831,6 +836,7 @@ function getVisibleNavItems(role) {
     ["temps", "Temps de Capitalitat"],
     ["direccio", "Direcció"],
     ["pressupost", "Pressupost"],
+    ["clipping", "Clipping / Premsa"],
     ["activitats", "Activitats"],
     ["propostes", "Propostes"],
     ["calendari", "Calendari"],
@@ -843,6 +849,10 @@ function getVisibleNavItems(role) {
 
   if (normalizedRole === "direccio") {
     return allItems;
+  }
+
+  if (normalizedRole === "clipping") {
+    return allItems.filter(([id]) => ["clipping"].includes(id));
   }
 
   if (normalizedRole === "editor") {
@@ -871,6 +881,7 @@ function formatRoleLabel(role) {
     editor: "Editor/a",
     cap_projecte: "Cap projecte",
     admin: "Admin",
+    clipping: "Clipping / Premsa",
   };
 
   return labels[role] || role || "Usuari";
@@ -4556,6 +4567,180 @@ function InscripcionsView({ inscripcions }) {
 }
 
 
+function normalizeClippingStatus(value) {
+  const text = String(value || "pendent").toLowerCase();
+  if (text.includes("valid")) return "validat";
+  if (text.includes("descart")) return "descartat";
+  if (text.includes("revis")) return "revisat";
+  return "pendent";
+}
+
+async function loadClippingTable(table, select) {
+  if (!CLIPPING_SUPABASE_URL || !CLIPPING_SUPABASE_KEY) {
+    throw new Error("Falten les variables VITE_CLIPPING_SUPABASE_URL i VITE_CLIPPING_SUPABASE_KEY.");
+  }
+
+  const rows = [];
+  const pageSize = 1000;
+
+  for (let offset = 0; ; offset += pageSize) {
+    const url = `${CLIPPING_SUPABASE_URL.replace(/\/$/, "")}/rest/v1/${table}?select=${encodeURIComponent(select)}&order=created_at.desc&limit=${pageSize}&offset=${offset}`;
+    const response = await fetch(url, {
+      headers: {
+        apikey: CLIPPING_SUPABASE_KEY,
+        Authorization: `Bearer ${CLIPPING_SUPABASE_KEY}`,
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error(`Error carregant ${table}: ${response.status}`);
+    }
+
+    const data = await response.json();
+    rows.push(...(Array.isArray(data) ? data : []));
+
+    if (!Array.isArray(data) || data.length < pageSize) break;
+  }
+
+  return rows;
+}
+
+function summarizeClipping(reculls, impacts) {
+  const statusCounts = impacts.reduce((acc, impact) => {
+    const status = normalizeClippingStatus(impact.status);
+    acc[status] = (acc[status] || 0) + 1;
+    return acc;
+  }, {});
+
+  const mediaTypeCounts = impacts.reduce((acc, impact) => {
+    const key = impact.media_type || "Pendent de classificar";
+    acc[key] = (acc[key] || 0) + 1;
+    return acc;
+  }, {});
+
+  const mediaNameCounts = impacts.reduce((acc, impact) => {
+    const key = impact.media_name || "Pendent de revisar";
+    acc[key] = (acc[key] || 0) + 1;
+    return acc;
+  }, {});
+
+  return {
+    totalReculls: reculls.length,
+    totalImpacts: impacts.length,
+    pending: statusCounts.pendent || 0,
+    validats: statusCounts.validat || 0,
+    revisats: statusCounts.revisat || 0,
+    descartats: statusCounts.descartat || 0,
+    statusCounts,
+    mediaTypeCounts,
+    mediaNameCounts,
+    latestReculls: reculls.slice(0, 6),
+    latestImpacts: impacts.slice(0, 10),
+  };
+}
+
+function ClippingView() {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reculls, setReculls] = useState([]);
+  const [impacts, setImpacts] = useState([]);
+
+  async function loadClipping() {
+    setLoading(true);
+    setError("");
+
+    try {
+      const [nextReculls, nextImpacts] = await Promise.all([
+        loadClippingTable("press_reculls", "id,title,total_pages,status,created_at,pdf_file_url"),
+        loadClippingTable("press_impacts", "id,recull_id,title,media_type,media_name,status,published_at,page_image_url,created_at,importance"),
+      ]);
+
+      setReculls(nextReculls);
+      setImpacts(nextImpacts);
+    } catch (err) {
+      console.error(err);
+      setError(err.message || "No s'han pogut carregar les dades del clipping.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadClipping();
+  }, []);
+
+  const summary = useMemo(() => summarizeClipping(reculls, impacts), [reculls, impacts]);
+
+  return (
+    <>
+      <Top
+        title="Clipping / Premsa"
+        subtitle="Seguiment dels reculls i impactes de premsa importats a la plataforma de clipping."
+      >
+        <div className="dashboardTopControls">
+          {CLIPPING_APP_URL && (
+            <a className="externalLink" href={CLIPPING_APP_URL} target="_blank" rel="noreferrer">
+              Obrir clipping complet →
+            </a>
+          )}
+          <button type="button" onClick={loadClipping}>Actualitzar</button>
+        </div>
+      </Top>
+
+      {error && <div className="notice">⚠ {error}</div>}
+      {loading ? (
+        <div className="notice">Carregant dades del clipping...</div>
+      ) : (
+        <>
+          <div className="stats dashboardStats">
+            <KpiCard icon="PDF" tone="blue" label="Reculls" value={summary.totalReculls} />
+            <KpiCard icon="📰" tone="green" label="Impactes" value={summary.totalImpacts} />
+            <KpiCard icon="⏳" tone="yellow" label="Pendents" value={summary.pending} />
+            <KpiCard icon="✓" tone="purple" label="Validats" value={summary.validats} />
+            <KpiCard icon="×" tone="peach" label="Descartats" value={summary.descartats} />
+          </div>
+
+          <div className="dashboardChartsGrid">
+            <TypeDonut title="Estat dels impactes" data={summary.statusCounts} />
+            <TypeDonut title="Tipus de mitjà" data={summary.mediaTypeCounts} />
+            <CompactRankList title="Mitjans amb més impactes" data={summary.mediaNameCounts} icon="🗞" totalLabel="Top mitjans" />
+
+            <section className="chartCard">
+              <div className="chartCardHeader">
+                <div className="chartTitle"><span>PDF</span><h2>Últims reculls importats</h2></div>
+                <span className="chartTotal">{summary.latestReculls.length} reculls</span>
+              </div>
+              <div className="miniRows">
+                {summary.latestReculls.map((recull) => (
+                  <span key={recull.id}>
+                    <strong>{recull.title || "Recull sense títol"}</strong> · {recull.total_pages || "—"} pàgines · {formatCompactDate(String(recull.created_at || "").slice(0, 10))}
+                  </span>
+                ))}
+                {!summary.latestReculls.length && <div className="notice">Encara no hi ha reculls importats.</div>}
+              </div>
+            </section>
+          </div>
+
+          <section className="chartCard">
+            <div className="chartCardHeader">
+              <div className="chartTitle"><span>▤</span><h2>Últims impactes detectats</h2></div>
+              <span className="chartTotal">{summary.latestImpacts.length} impactes</span>
+            </div>
+            <div className="miniRows">
+              {summary.latestImpacts.map((impact) => (
+                <span key={impact.id}>
+                  <strong>{impact.title || "Impacte pendent de titular"}</strong> · {normalizeClippingStatus(impact.status)} · {impact.media_name || "Pendent de revisar"}
+                </span>
+              ))}
+              {!summary.latestImpacts.length && <div className="notice">Encara no hi ha impactes importats.</div>}
+            </div>
+          </section>
+        </>
+      )}
+    </>
+  );
+}
+
 function LoginScreen({ userName, setUserName, role, setRole, onEnter }) {
   return (
     <div className="loginScreen">
@@ -4577,6 +4762,7 @@ function LoginScreen({ userName, setUserName, role, setRole, onEnter }) {
           {[
             ["direccio", "Direcció"],
     ["pressupost", "Pressupost"],
+            ["clipping", "Clipping / Premsa"],
             ["editor", "Editor/a"],
             ["cap_projecte", "Cap projecte"],
             ["admin", "Admin"],
@@ -6765,6 +6951,7 @@ function App() {
           <DataScopeControl dataScope={dataScope} setDataScope={setDataScope} rows={rows} />
         )}
         {view === "dashboard" && <DashboardView rows={scopedRows} inscripcions={inscripcions} />}
+        {view === "clipping" && <ClippingView />}
         {view === "temps" && <TempsCapitalitatView rows={scopedRows} inscripcions={inscripcions} apiSpaces={apiSpaces} />}
         {view === "pressupost" && canSeeView(role, "direccio") && <BudgetView activityRows={rows} />}
         {view === "pressupost" && !canSeeView(role, "direccio") && (
