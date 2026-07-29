@@ -2,7 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ResponsiveContainer,
   BarChart,
+  ComposedChart,
   Bar,
+  Line,
+  Legend,
   XAxis,
   YAxis,
   Tooltip,
@@ -828,6 +831,7 @@ function getNavInitial(label) {
     "Públic inscrit": "Pi",
     "Territori": "Te",
     "Comunicació": "Co",
+    "Web + campanyes": "W",
     "Qualitat dades": "Q",
   };
 
@@ -866,6 +870,7 @@ function getVisibleNavItems(role) {
       ["boss_inscripcions", "Públic inscrit"],
       ["boss_territori", "Territori"],
       ["boss_comunicacio", "Comunicació"],
+      ["boss_web", "Web + campanyes"],
       ["boss_pressupost", "Pressupost"],
       ["boss_qualitat", "Qualitat dades"],
     ];
@@ -923,6 +928,7 @@ function getViewExportLabel(view) {
     boss_inscripcions: "Public inscrit BOSS",
     boss_territori: "Territori BOSS",
     boss_comunicacio: "Comunicacio BOSS",
+    boss_web: "Web campanyes BOSS",
     boss_pressupost: "Pressupost BOSS",
     boss_qualitat: "Qualitat dades BOSS",
   };
@@ -4808,6 +4814,1697 @@ const BOSS_BRANDED_IMPACTS = [
   "Sortir amb nens",
 ];
 
+const BOSS_PLAUSIBLE_SHARE_URL =
+  "https://plausible.io/share/bcn1015?auth=5aQ1n4ZoDy095uraz96yC&period=day&keybindHint=C&from=2026-01-01&to=2026-07-29&date=2026-05-04";
+
+const BOSS_PLAUSIBLE_FROM = "2026-01-01";
+const BOSS_PLAUSIBLE_TO = "2026-07-29";
+
+const BOSS_DIGITAL_CAMPAIGNS = [
+  {
+    "wave": "Primer onada",
+    "creative": "Generalista",
+    "support": "La Vanguardia",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 150000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Generalista",
+    "support": "El Periódico",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 150000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Generalista",
+    "support": "El País Bcn",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 150000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Generalista",
+    "support": "20 Minutos Bcn",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 150000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Generalista",
+    "support": "El Nacional",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Generalista",
+    "support": "Diari Ara",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Generalista",
+    "support": "Punt Avui",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Generalista",
+    "support": "Nació Digital",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Generalista",
+    "support": "3Cat",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 150000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Generalista",
+    "support": "3Cat",
+    "section": "ROS",
+    "format": "Pre-roll 20''",
+    "start": "2026-02-27",
+    "end": "2026-03-15",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Generalista Estatal",
+    "support": "Diario.es",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Generalista Estatal",
+    "support": "Diario ABC",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Generalista Estatal",
+    "support": "La Razon",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Generalista Estatal",
+    "support": "El Confidencial",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Generalista Estatal",
+    "support": "Público",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Local",
+    "support": "Crónica Global",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Local",
+    "support": "Metropoli Abierta",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Local",
+    "support": "Tot Barcelona",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Ràdio Online",
+    "support": "Spotify",
+    "section": "ROS",
+    "format": "Falca + cover",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 150000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "",
+    "support": "Barcelona Secreta",
+    "section": "ROS",
+    "format": "Artículo BC + Amplificació en XXSS (IG)",
+    "start": "2026-03-09",
+    "end": "2026-03-26",
+    "impressions": 300000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Cultura",
+    "support": "TimeOut",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-02-23",
+    "end": "2026-03-15",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "",
+    "support": "Nuvol",
+    "section": "ROS",
+    "format": "Campanya de difusió de l’Any de l’Arquitectura amb publicitat display a Núvol, continguts editorials periòdics, notes d’agenda, presència a la newsletter i amplificació a xarxes socials.",
+    "start": "2026-03-10",
+    "end": "2026-03-24",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Cultura",
+    "support": "Le Cool",
+    "section": "ROS",
+    "format": "Branded Content + Post patrocinat en web i newsletter + banner en web",
+    "start": "2026-02-26",
+    "end": "2026-03-15",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "",
+    "support": "El Mueble",
+    "section": "ROS",
+    "format": "Branded content (article homne i subhome, display + Ig Story + Post FB)",
+    "start": "2026-03-09",
+    "end": "2026-03-15",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Afinitat",
+    "support": "Arquitectura y diseño",
+    "section": "ROS",
+    "format": "Brand Week",
+    "start": "2026-03-12",
+    "end": "2026-03-18",
+    "impressions": 125000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Afinitat",
+    "support": "Diario Design",
+    "section": "ROS",
+    "format": "Branded Content + Publicacions a XXSS + Newsletter",
+    "start": "2026-03-05",
+    "end": "2026-03-05",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "Afinitat",
+    "support": "Lightecture",
+    "section": "ROS",
+    "format": "Banner destacado en todas las páginas\n1 publicación editorial en la web (artículo o noticia sobre el programa / actividades)\nDifusión en nuestra newsletter semanal\nPublicaciones en redes sociales (LinkedIn + Instagram)\nInclusión en carrusel de destacados \nBanner en newsletter semanal",
+    "start": "2026-03-01",
+    "end": "2026-04-01",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "",
+    "support": "Atresplayer",
+    "section": "",
+    "format": "Pre-roll 20''",
+    "start": "2026-02-27",
+    "end": "2026-03-15",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "",
+    "support": "Mediaset Infinity (Mitele)",
+    "section": "",
+    "format": "Pre-roll 20''",
+    "start": "2026-02-27",
+    "end": "2026-03-15",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Generalista",
+    "support": "La Vanguardia",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 140000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Generalista",
+    "support": "El Periódico",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 140000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Generalista",
+    "support": "El País Bcn",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 140000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Generalista",
+    "support": "20 Minutos Bcn",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 140000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Generalista",
+    "support": "El Nacional",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Generalista",
+    "support": "Diari Ara",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Generalista",
+    "support": "Punt Avui",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Generalista",
+    "support": "Nació Digital",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 100000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Generalista",
+    "support": "3Cat",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 140000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Generalista Estatal",
+    "support": "Diario.es",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 110000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Generalista Estatal",
+    "support": "Diario ABC",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 95000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Generalista Estatal",
+    "support": "La Razon",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 95000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Generalista Estatal",
+    "support": "El Confidencial",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 95000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Generalista Estatal",
+    "support": "Público",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 95000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Local",
+    "support": "Crónica Global",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 95000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Local",
+    "support": "Metropoli Abierta",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 95000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Local",
+    "support": "Tot Barcelona",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 110000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Ràdio Online",
+    "support": "Spotify",
+    "section": "ROS",
+    "format": "Falca + cover",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 130000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Ràdio Online",
+    "support": "Ivoox",
+    "section": "ROS",
+    "format": "Falca",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 110000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Ràdio Online",
+    "support": "CATALUNYARADIO.CAT",
+    "section": "ROS",
+    "format": "Falca",
+    "start": "2026-05-01",
+    "end": "2026-05-31",
+    "impressions": 80000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Ràdio Online",
+    "support": "RAC1.CAT-IP BARCELONA",
+    "section": "ROS",
+    "format": "Falca",
+    "start": "2026-05-01",
+    "end": "2026-05-31",
+    "impressions": 80000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Ràdio Online",
+    "support": "Radio Primavera Sound",
+    "section": "ROS",
+    "format": "5 podcats",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 165000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Cultura",
+    "support": "TimeOut",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 90000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "",
+    "support": "Vilaweb",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 95000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Cultura",
+    "support": "Le Cool",
+    "section": "ROS",
+    "format": "Branded Content + Post patrocinat en web i newsletter + banner en web",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Afinitat",
+    "support": "Arquitectura y diseño",
+    "section": "ROS",
+    "format": "Brand Week",
+    "start": "2026-05-11",
+    "end": "2026-05-17",
+    "impressions": 125000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Afinitat",
+    "support": "La Positiva",
+    "section": "ROS",
+    "format": "Branded + Banner 300x300 + XXSS",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Afinitat",
+    "support": "Diario Design",
+    "section": "ROS",
+    "format": "Secció patrocinada Newsletter",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "Afinitat",
+    "support": "Lightecture",
+    "section": "ROS",
+    "format": "Banner destacado en todas las páginas\n1 publicación editorial en la web (artículo o noticia sobre el programa / actividades)\nDifusión en nuestra newsletter semanal\nPublicaciones en redes sociales (LinkedIn + Instagram)\nInclusión en carrusel de destacados \nBanner en newsletter semanal",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "",
+    "support": "On Diseño",
+    "section": "ROS",
+    "format": "Advertorial",
+    "start": "2026-05-04",
+    "end": "2026-05-10",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "",
+    "support": "Diseño Interior",
+    "section": "ROS",
+    "format": "Branded Content + Support Agenda Digital i Revista",
+    "start": "2026-05-01",
+    "end": "2026-05-31",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Segunda Onada",
+    "creative": "",
+    "support": "Architectural Digest",
+    "section": "ROS",
+    "format": "Branded Contentq",
+    "start": "2026-05-07",
+    "end": "2026-05-07",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Generalista",
+    "support": "La Vanguardia",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 190000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Generalista",
+    "support": "El Periódico",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 190000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Generalista",
+    "support": "El País Bcn",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 190000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Generalista",
+    "support": "20 Minutos Bcn",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 190000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Generalista",
+    "support": "El Nacional",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 190000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Generalista",
+    "support": "Diari Ara",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 190000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Generalista",
+    "support": "Punt Avui",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 190000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Generalista",
+    "support": "Nació Digital",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 188000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Generalista",
+    "support": "3Cat",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 180000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Generalista Estatal",
+    "support": "Diario.es",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 180000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Generalista Estatal",
+    "support": "El Confidencial",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 180000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Generalista Estatal",
+    "support": "Público",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 180000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Local",
+    "support": "Crónica Global",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 130000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Local",
+    "support": "Metropoli Abierta",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 130000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Local",
+    "support": "Tot Barcelona",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 130000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Ràdio Online",
+    "support": "Spotify",
+    "section": "ROS",
+    "format": "Falca + cover",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 150000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Ràdio Online",
+    "support": "Ivoox",
+    "section": "ROS",
+    "format": "Falca",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 165000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Afinitat",
+    "support": "Arquitectura y diseño",
+    "section": "ROS",
+    "format": "Robaplanes doble",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 170000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Afinitat",
+    "support": "Diario Design",
+    "section": "ROS",
+    "format": "Secció patrocinada Newsletter",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "Afinitat",
+    "support": "Lightecture",
+    "section": "ROS",
+    "format": "Banner destacado en todas las páginas\n1 publicación editorial en la web (artículo o noticia sobre el programa / actividades)\nDifusión en nuestra newsletter semanal\nPublicaciones en redes sociales (LinkedIn + Instagram)\nInclusión en carrusel de destacados \nBanner en newsletter semanal",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Anual",
+    "creative": "",
+    "support": "Agenda Pública",
+    "section": "ROS",
+    "format": "Banners",
+    "start": "2026-02-01",
+    "end": "2026-11-30",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "FIXA"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "",
+    "support": "Wemass Audio",
+    "section": "ROS",
+    "format": "Audio",
+    "start": "2026-02-25",
+    "end": "2026-03-15",
+    "impressions": 140000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "",
+    "support": "014 ON Media - Afinitat Universitats",
+    "section": "ROS",
+    "format": "Varis Banners",
+    "start": "2026-02-25",
+    "end": "2026-03-15",
+    "impressions": 140000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "",
+    "support": "DV360",
+    "section": "ROS",
+    "format": "Vídeo Programatic",
+    "start": "2026-03-02",
+    "end": "2026-04-30",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 70000,
+    "emails": 0,
+    "buy": "CPV"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "",
+    "support": "TV360",
+    "section": "ROS",
+    "format": "Pre-roll 20''",
+    "start": "2026-03-06",
+    "end": "2026-03-31",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 85000,
+    "emails": 0,
+    "buy": "CPV"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "",
+    "support": "Wemass Audio",
+    "section": "ROS",
+    "format": "Audio",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 130000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "",
+    "support": "014 ON Media - Afinitat Universitats",
+    "section": "ROS",
+    "format": "Varis Banners",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 130000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "",
+    "support": "DV360",
+    "section": "ROS",
+    "format": "Vídeo Programatic",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 60000,
+    "emails": 0,
+    "buy": "CPV"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "",
+    "support": "Wemass Audio",
+    "section": "ROS",
+    "format": "Audio",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 165000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "",
+    "support": "014 ON Media - Afinitat Universitats",
+    "section": "ROS",
+    "format": "Varis Banners",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 165000,
+    "clicks": 0,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPM"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "",
+    "support": "DV360",
+    "section": "ROS",
+    "format": "Vídeo Programatic",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 60000,
+    "emails": 0,
+    "buy": "CPV"
+  },
+  {
+    "wave": "Primer onada",
+    "creative": "",
+    "support": "Google SEM",
+    "section": "",
+    "format": "Adwords",
+    "start": "2026-03-06",
+    "end": "2026-04-30",
+    "impressions": 0,
+    "clicks": 3000,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPC"
+  },
+  {
+    "wave": "Segona onada",
+    "creative": "",
+    "support": "Google SEM",
+    "section": "",
+    "format": "Adwords",
+    "start": "2026-04-27",
+    "end": "2026-05-31",
+    "impressions": 0,
+    "clicks": 3000,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPC"
+  },
+  {
+    "wave": "Tercera onada",
+    "creative": "",
+    "support": "Google SEM",
+    "section": "",
+    "format": "Adwords",
+    "start": "2026-09-14",
+    "end": "2026-12-23",
+    "impressions": 0,
+    "clicks": 1095,
+    "views": 0,
+    "emails": 0,
+    "buy": "CPC"
+  },
+  {
+    "wave": "Sense onada",
+    "creative": "",
+    "support": "Arquitectura y Diseño",
+    "section": "Toda la BBDD",
+    "format": "Banner newsletter (600*410px)",
+    "start": "2026-05-01",
+    "end": "2026-05-31",
+    "impressions": 0,
+    "clicks": 0,
+    "views": 0,
+    "emails": 30800,
+    "buy": "FIXA"
+  }
+];
+
+function bossDateObject(dateString) {
+  if (!isValidDateString(dateString)) return null;
+  const date = new Date(`${dateString}T12:00:00`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function bossAddDays(dateString, days) {
+  const date = bossDateObject(dateString);
+  if (!date) return "";
+  date.setDate(date.getDate() + days);
+  return toLocalISODate(date);
+}
+
+function bossDaysBetween(start, end) {
+  const from = bossDateObject(start);
+  const to = bossDateObject(end);
+  if (!from || !to || to < from) return [];
+  const days = [];
+  const cursor = new Date(from);
+  while (cursor <= to) {
+    days.push(toLocalISODate(cursor));
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return days;
+}
+
+function bossNumber(value) {
+  const number = Number(value || 0);
+  return Number.isFinite(number) ? number : 0;
+}
+
+function bossCampaignWeight(campaign) {
+  return (
+    bossNumber(campaign.impressions) / 1000 +
+    bossNumber(campaign.clicks) * 25 +
+    bossNumber(campaign.views) / 350 +
+    bossNumber(campaign.emails) / 125 +
+    (normalizeLooseText(campaign.buy).includes("fixa") ? 250 : 0)
+  );
+}
+
+function bossCampaignsInRange(from, to) {
+  return BOSS_DIGITAL_CAMPAIGNS.filter((campaign) => {
+    const start = campaign.start || "";
+    const end = campaign.end || start;
+    return start && end && (!to || start <= to) && (!from || end >= from);
+  });
+}
+
+function bossActiveCampaignsOn(date) {
+  return BOSS_DIGITAL_CAMPAIGNS.filter((campaign) => {
+    const start = campaign.start || "";
+    const end = campaign.end || start;
+    return start && end && start <= date && date <= end;
+  });
+}
+
+function bossCommunicationEventsNear(date, windowDays = 2) {
+  return BOSS_COSMICA_ACTIONS.filter((action) => {
+    if (!isValidDateString(action.date)) return false;
+    const diff = Math.abs(dateDiffDays(action.date, date));
+    return diff <= windowDays;
+  });
+}
+
+function bossBuildCampaignDailySeries(from, to) {
+  const days = bossDaysBetween(from, to);
+  const byDay = Object.fromEntries(days.map((date) => [date, { date, pressure: 0, campaigns: [], actions: [] }]));
+
+  bossCampaignsInRange(from, to).forEach((campaign) => {
+    const start = campaign.start < from ? from : campaign.start;
+    const end = campaign.end > to ? to : campaign.end;
+    const activeDays = bossDaysBetween(start, end);
+    const dailyWeight = bossCampaignWeight(campaign) / Math.max(activeDays.length, 1);
+
+    activeDays.forEach((date) => {
+      if (!byDay[date]) return;
+      byDay[date].pressure += dailyWeight;
+      byDay[date].campaigns.push(campaign);
+    });
+  });
+
+  BOSS_COSMICA_ACTIONS.forEach((action) => {
+    if (byDay[action.date]) byDay[action.date].actions.push(action);
+  });
+
+  return days.map((date) => byDay[date]);
+}
+
+function bossNormalizePlausibleRows(results = []) {
+  if (!Array.isArray(results)) return [];
+  return results
+    .map((row) => ({
+      date: String(row.date || row.day || "").slice(0, 10),
+      visitors: bossNumber(row.visitors),
+      pageviews: bossNumber(row.pageviews),
+      visits: bossNumber(row.visits),
+      events: bossNumber(row.events),
+    }))
+    .filter((row) => isValidDateString(row.date));
+}
+
+async function loadBossPlausibleTimeseries(from, to) {
+  const params = new URLSearchParams({ from, to });
+  const response = await fetch(`/api/plausible?${params.toString()}`, { cache: "no-store" });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || `Plausible no respon: ${response.status}`);
+  }
+  return data;
+}
+
+function bossMergeTrafficCampaignSeries(trafficRows, campaignRows) {
+  const trafficByDate = new Map(bossNormalizePlausibleRows(trafficRows).map((row) => [row.date, row]));
+  const maxPressure = Math.max(...campaignRows.map((row) => row.pressure || 0), 1);
+
+  return campaignRows.map((campaignDay) => {
+    const traffic = trafficByDate.get(campaignDay.date) || {};
+    const activeCampaignNames = Array.from(new Set((campaignDay.campaigns || []).map((campaign) => campaign.support).filter(Boolean))).slice(0, 5);
+
+    return {
+      date: campaignDay.date,
+      label: formatCompactDate(campaignDay.date),
+      visitors: bossNumber(traffic.visitors),
+      pageviews: bossNumber(traffic.pageviews),
+      visits: bossNumber(traffic.visits),
+      campaignPressure: Math.round(((campaignDay.pressure || 0) / maxPressure) * 100),
+      campaignRaw: Math.round(campaignDay.pressure || 0),
+      campaignCount: campaignDay.campaigns.length,
+      activeCampaigns: activeCampaignNames.join(" · "),
+      actions: (campaignDay.actions || []).map((action) => action.label).join(" · "),
+    };
+  });
+}
+
+function bossAverageVisitors(series, start, end) {
+  const rows = series.filter((row) => row.date >= start && row.date <= end && row.visitors > 0);
+  if (!rows.length) return 0;
+  return rows.reduce((sum, row) => sum + row.visitors, 0) / rows.length;
+}
+
+function bossCampaignImpactRows(series) {
+  return bossCampaignsInRange(BOSS_PLAUSIBLE_FROM, BOSS_PLAUSIBLE_TO)
+    .map((campaign) => {
+      const beforeStart = bossAddDays(campaign.start, -7);
+      const beforeEnd = bossAddDays(campaign.start, -1);
+      const avgDuring = bossAverageVisitors(series, campaign.start, campaign.end);
+      const avgBefore = bossAverageVisitors(series, beforeStart, beforeEnd);
+      const uplift = avgBefore ? ((avgDuring - avgBefore) / avgBefore) * 100 : 0;
+
+      return {
+        ...campaign,
+        avgDuring,
+        avgBefore,
+        uplift,
+        totalWeight: bossCampaignWeight(campaign),
+      };
+    })
+    .sort((a, b) => Math.abs(b.uplift) - Math.abs(a.uplift))
+    .slice(0, 20);
+}
+
+function BossComposedTrafficChart({ data }) {
+  const visible = data.filter((row) => row.visitors > 0 || row.pageviews > 0 || row.campaignPressure > 0);
+  return (
+    <section className="bossPanel bossWebChartPanel">
+      <div className="bossPanelHead">
+        <h2>Web vs pressió de campanya</h2>
+        <span>{visible.length} dies</span>
+      </div>
+      <div className="bossWebChart">
+        <ResponsiveContainer width="100%" height={390}>
+          <ComposedChart data={visible} margin={{ top: 18, right: 24, bottom: 48, left: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} />
+            <XAxis dataKey="label" tickLine={false} axisLine={false} angle={-38} textAnchor="end" height={72} tick={{ fontSize: 11 }} interval={Math.max(0, Math.floor(visible.length / 18))} />
+            <YAxis yAxisId="left" tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
+            <YAxis yAxisId="right" orientation="right" domain={[0, 100]} tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
+            <Tooltip formatter={(value, name) => [Number(value).toLocaleString("ca-ES"), name]} />
+            <Legend />
+            <Bar yAxisId="right" dataKey="campaignPressure" name="Pressió campanya 0–100" fill="#FFE45E" radius={[6, 6, 0, 0]} />
+            <Line yAxisId="left" type="monotone" dataKey="visitors" name="Visitants web" stroke="#2f6fdd" strokeWidth={3} dot={false} />
+            <Line yAxisId="left" type="monotone" dataKey="pageviews" name="Pàgines vistes" stroke="#FF6392" strokeWidth={2} dot={false} />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+    </section>
+  );
+}
+
+function BossWebCampaignPanel({ cutoffDate }) {
+  const from = BOSS_PLAUSIBLE_FROM;
+  const to = cutoffDate && cutoffDate < BOSS_PLAUSIBLE_TO ? cutoffDate : BOSS_PLAUSIBLE_TO;
+  const [traffic, setTraffic] = useState([]);
+  const [loadingTraffic, setLoadingTraffic] = useState(false);
+  const [trafficError, setTrafficError] = useState("");
+  const [trafficMeta, setTrafficMeta] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function load() {
+      setLoadingTraffic(true);
+      setTrafficError("");
+      try {
+        const data = await loadBossPlausibleTimeseries(from, to);
+        if (cancelled) return;
+        setTraffic(bossNormalizePlausibleRows(data.results || []));
+        setTrafficMeta(data);
+        if (data.needsToken) {
+          setTrafficError("Falta PLAUSIBLE_API_KEY a Vercel: es mostra la planificació i el visor Plausible, però no encara la comparativa automàtica.");
+        }
+      } catch (error) {
+        if (cancelled) return;
+        setTraffic([]);
+        setTrafficMeta(null);
+        setTrafficError(error.message || "No s'ha pogut carregar Plausible.");
+      } finally {
+        if (!cancelled) setLoadingTraffic(false);
+      }
+    }
+
+    load();
+    return () => { cancelled = true; };
+  }, [from, to]);
+
+  const campaignDaily = useMemo(() => bossBuildCampaignDailySeries(from, to), [from, to]);
+  const mergedSeries = useMemo(() => bossMergeTrafficCampaignSeries(traffic, campaignDaily), [traffic, campaignDaily]);
+  const hasTraffic = mergedSeries.some((row) => row.visitors > 0 || row.pageviews > 0);
+  const trafficTotals = mergedSeries.reduce((acc, row) => {
+    acc.visitors += row.visitors || 0;
+    acc.pageviews += row.pageviews || 0;
+    acc.visits += row.visits || 0;
+    return acc;
+  }, { visitors: 0, pageviews: 0, visits: 0 });
+  const plannedCampaigns = bossCampaignsInRange(from, to);
+  const plannedImpressions = plannedCampaigns.reduce((sum, item) => sum + bossNumber(item.impressions), 0);
+  const plannedClicks = plannedCampaigns.reduce((sum, item) => sum + bossNumber(item.clicks), 0);
+  const plannedViews = plannedCampaigns.reduce((sum, item) => sum + bossNumber(item.views), 0);
+  const plannedEmails = plannedCampaigns.reduce((sum, item) => sum + bossNumber(item.emails), 0);
+  const peakRows = [...mergedSeries]
+    .filter((row) => row.visitors > 0 || row.pageviews > 0)
+    .sort((a, b) => (b.visitors || b.pageviews) - (a.visitors || a.pageviews))
+    .slice(0, 12)
+    .map((row) => ({
+      ...row,
+      nearbyActions: bossCommunicationEventsNear(row.date, 2).map((action) => `${action.type} · ${action.label}`).join(" · "),
+      activeCampaigns: row.activeCampaigns || bossActiveCampaignsOn(row.date).map((campaign) => campaign.support).slice(0, 5).join(" · "),
+    }));
+  const impactRows = hasTraffic ? bossCampaignImpactRows(mergedSeries) : plannedCampaigns
+    .sort((a, b) => bossCampaignWeight(b) - bossCampaignWeight(a))
+    .slice(0, 20);
+
+  return (
+    <>
+      <section className="bossKpiGrid">
+        <BossBigNumber label="Visitants web" value={hasTraffic ? formatParticipationNumber(trafficTotals.visitors) : "pendent"} hint={loadingTraffic ? "carregant..." : "Plausible"} />
+        <BossBigNumber label="Pàgines vistes" value={hasTraffic ? formatParticipationNumber(trafficTotals.pageviews) : "pendent"} hint="Plausible" />
+        <BossBigNumber label="Campanyes digitals" value={plannedCampaigns.length} hint={`${formatCompactDate(from)} – ${formatCompactDate(to)}`} />
+        <BossBigNumber label="Impressions planificades" value={formatParticipationNumber(plannedImpressions)} hint={`${formatParticipationNumber(plannedClicks)} clics · ${formatParticipationNumber(plannedViews)} views`} />
+        <BossBigNumber label="Emailings garantits" value={formatParticipationNumber(plannedEmails)} hint="pla digital" />
+      </section>
+
+      {trafficError && <div className="notice bossWebNotice">⚠ {trafficError}</div>}
+
+      <div className="bossWebToolbar noExport">
+        <a className="externalLink" href={BOSS_PLAUSIBLE_SHARE_URL} target="_blank" rel="noreferrer">Obrir Plausible complet →</a>
+        <button
+          type="button"
+          disabled={loadingTraffic}
+          onClick={() => {
+            setTraffic([]);
+            setTrafficMeta(null);
+            setTrafficError("");
+            setLoadingTraffic(true);
+            loadBossPlausibleTimeseries(from, to)
+              .then((data) => {
+                setTraffic(bossNormalizePlausibleRows(data.results || []));
+                setTrafficMeta(data);
+                if (data.needsToken) setTrafficError("Falta PLAUSIBLE_API_KEY a Vercel per creuar les sèries automàticament.");
+              })
+              .catch((error) => setTrafficError(error.message || "No s'ha pogut carregar Plausible."))
+              .finally(() => setLoadingTraffic(false));
+          }}
+        >
+          {loadingTraffic ? "Carregant..." : "Actualitzar Plausible"}
+        </button>
+      </div>
+
+      <div className="bossGrid two">
+        <BossComposedTrafficChart data={mergedSeries} />
+
+        <section className="bossPanel bossPlausibleEmbedPanel">
+          <div className="bossPanelHead">
+            <h2>Plausible en directe</h2>
+            <span>{trafficMeta?.siteId || "bcn1015"}</span>
+          </div>
+          <iframe
+            className="bossPlausibleFrame"
+            src={BOSS_PLAUSIBLE_SHARE_URL}
+            title="Plausible · Barcelona Capital Mundial de l'Arquitectura"
+            loading="lazy"
+          />
+        </section>
+
+        <BossMiniTable
+          title="Dies amb més trànsit i què passava"
+          rows={peakRows}
+          columns={[
+            { key: "date", label: "Data", render: (r) => formatCompactDate(r.date) },
+            { key: "visitors", label: "Visitants", render: (r) => formatParticipationNumber(r.visitors || r.pageviews) },
+            { key: "campaignPressure", label: "Pressió", render: (r) => `${r.campaignPressure}/100` },
+            { key: "activeCampaigns", label: "Campanyes actives", render: (r) => r.activeCampaigns || "Sense campanya activa" },
+            { key: "nearbyActions", label: "Accions properes", render: (r) => r.nearbyActions || "—" },
+          ]}
+        />
+
+        <BossMiniTable
+          title={hasTraffic ? "Campanyes amb més variació web" : "Campanyes digitals planificades"}
+          rows={impactRows}
+          columns={[
+            { key: "support", label: "Suport" },
+            { key: "wave", label: "Onada" },
+            { key: "dates", label: "Dates", render: (r) => `${formatCompactDate(r.start)} – ${formatCompactDate(r.end)}` },
+            { key: "impressions", label: "Garantit", render: (r) => `${formatParticipationNumber(r.impressions || 0)} imp · ${formatParticipationNumber(r.clicks || 0)} clics · ${formatParticipationNumber(r.views || 0)} views` },
+            { key: "uplift", label: hasTraffic ? "Variació" : "Pes", render: (r) => hasTraffic ? `${Math.round(r.uplift || 0)}%` : formatParticipationNumber(Math.round(bossCampaignWeight(r))) },
+          ]}
+        />
+
+        <section className="bossPanel bossInsightPanel">
+          <h2>Com llegir-ho</h2>
+          <p>La barra groga és la pressió de campanya normalitzada 0–100. Les línies són visitants i pàgines vistes de Plausible. Quan una pujada de web coincideix amb notes de premsa, newsletters, branded content o planificació digital, el Boss té una evidència clara per explicar l’efecte comunicació.</p>
+          <p>Per fer-ho automàtic al 100%, posa un token de Plausible a Vercel com <b>PLAUSIBLE_API_KEY</b>. El proxy <b>/api/plausible</b> evita CORS i manté el token fora del navegador.</p>
+        </section>
+      </div>
+    </>
+  );
+}
+
 function bossInCutoff(row, cutoffDate) {
   const start = isValidDateString(row?.dataInici) ? row.dataInici : "";
   return !start || !cutoffDate || start <= cutoffDate;
@@ -5059,6 +6756,7 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
     boss_inscripcions: ["Públic inscrit", "Perfil de les persones inscrites: districte, gènere, arquitecte/a o no i canal d’arribada."],
     boss_territori: ["Territori", "Distribució territorial del programa, espais, districtes i relació amb el públic inscrit."],
     boss_comunicacio: ["Comunicació", "Còsmica, premsa, newsletters, branded content i lectura temporal per vincular-ho amb web i programa."],
+    boss_web: ["Web + campanyes", "Creuament de Plausible amb campanyes digitals, notes de premsa, newsletters i activitats per detectar pics i atribució."],
     boss_pressupost: ["Pressupost", "Rànquings econòmics i lectura d’import CAPi amb IVA per a informe."],
     boss_qualitat: ["Qualitat de dades", "Control de cobertura: què es pot reportar i què falta abans de tancar informe."],
   };
@@ -5180,10 +6878,12 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
             <BossMiniTable title="Fites comunicatives Còsmica" rows={BOSS_COSMICA_ACTIONS} columns={[{ key: "date", label: "Data", render: (r) => formatCompactDate(r.date) }, { key: "type", label: "Tipus" }, { key: "label", label: "Acció" }]} />
             <BossHorizontalMetric title="Branded content / comprovants" data={BOSS_BRANDED_IMPACTS.map((name) => ({ name, value: 1 }))} />
             <TypeDonut title="Mix d’accions comunicatives" data={{ "Notes de premsa": 20, "Rodes / presentacions": 9, "Butlletins": 20, "Branded content detectat": BOSS_BRANDED_IMPACTS.length }} />
-            <section className="bossPanel bossInsightPanel"><h2>Lectura que ha de donar l’informe</h2><p>Creuar pics de Plausible amb notes de premsa, butlletins, impactes de clipping i activitats destacades. Aquesta versió ja deixa la línia temporal base preparada; quan importem CSV de Plausible i planificació digital, el gràfic passarà a ser automàtic.</p></section>
+            <section className="bossPanel bossInsightPanel"><h2>Lectura que ha de donar l’informe</h2><p>Creuar pics de Plausible amb notes de premsa, butlletins, impactes de clipping i activitats destacades. La pestanya Web + campanyes ja creua la planificació digital amb Plausible via /api/plausible quan hi ha token configurat.</p></section>
           </div>
         </>
       )}
+
+      {section === "boss_web" && <BossWebCampaignPanel cutoffDate={cutoffDate} />}
 
       {section === "boss_pressupost" && <BossBudgetPanel activityRows={filteredRows} />}
 
@@ -12938,6 +14638,71 @@ body, button, input, select, textarea { font-family: Montserrat, Arial, sans-ser
   .bossKpiGrid,
   .bossHeroNumbers {
     grid-template-columns: 1fr;
+  }
+}
+
+
+.bossWebToolbar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-end;
+  margin: -4px 0 18px;
+}
+
+.bossWebToolbar button {
+  border: 1px solid #111;
+  background: #111;
+  color: #fff;
+  border-radius: 999px;
+  padding: 10px 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.bossWebNotice {
+  margin: 10px 0 16px;
+}
+
+.bossWebChartPanel {
+  grid-column: span 2;
+}
+
+.bossWebChart {
+  min-height: 390px;
+}
+
+.bossPlausibleEmbedPanel {
+  min-height: 520px;
+}
+
+.bossPlausibleFrame {
+  width: 100%;
+  height: 455px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 22px;
+  background: #fff;
+}
+
+.bossTable td strong {
+  display: block;
+  max-width: 420px;
+}
+
+.bossTable td span {
+  display: block;
+  color: #6b7280;
+  font-size: 0.82rem;
+  margin-top: 3px;
+}
+
+@media (max-width: 1100px) {
+  .bossWebChartPanel {
+    grid-column: span 1;
+  }
+
+  .bossPlausibleFrame {
+    height: 360px;
   }
 }
 
