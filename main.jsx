@@ -1,4 +1,4 @@
- import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -851,6 +851,10 @@ function getVisibleNavItems(role) {
     return allItems;
   }
 
+  if (normalizedRole === "data_informe_boss") {
+    return allItems;
+  }
+
   if (normalizedRole === "clipping") {
     return allItems.filter(([id]) => ["clipping"].includes(id));
   }
@@ -859,9 +863,6 @@ function getVisibleNavItems(role) {
     return allItems.filter(([id]) => ["activitats", "propostes", "calendari", "espais", "temps"].includes(id));
   }
 
-  if (normalizedRole === "cap_projecte") {
-    return allItems.filter(([id]) => ["activitats", "propostes", "calendari", "espais", "temps"].includes(id));
-  }
 
   return allItems.filter(([id]) => ["activitats", "calendari", "espais", "temps"].includes(id));
 }
@@ -879,7 +880,7 @@ function formatRoleLabel(role) {
   const labels = {
     direccio: "Direcció",
     editor: "Editor/a",
-    cap_projecte: "Cap projecte",
+    data_informe_boss: "Data informe BOSS",
     admin: "Admin",
     clipping: "Clipping / Premsa",
   };
@@ -4761,10 +4762,10 @@ function LoginScreen({ userName, setUserName, role, setRole, onEnter }) {
         <div className="roleGrid">
           {[
             ["direccio", "Direcció"],
-    ["pressupost", "Pressupost"],
+            ["data_informe_boss", "Data informe BOSS"],
+            ["pressupost", "Pressupost"],
             ["clipping", "Clipping / Premsa"],
             ["editor", "Editor/a"],
-            ["cap_projecte", "Cap projecte"],
             ["admin", "Admin"],
           ].map(([id, label]) => (
             <button
