@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+  import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -25,6 +25,8 @@ const ESPAIS_CSV_URL =
 
 const PARTICIPACIO_CSV_URL =
   "https://docs.google.com/spreadsheets/d/e/2PACX-1vRWPBpxuBECSh1kLS1Vm-gdmOQhWw6_aBUUsjrX3wMZlaL17IsIkhFrSa8ovmbMR-uFL07SeX5ClGOM/pub?gid=953396512&single=true&output=csv";
+
+const PARTICIPACIO_API_URL = "/api/participacio";
 
 const CHART_COLORS = [
   "#5AA9E6",
@@ -142,7 +144,37 @@ function loadJsonp(url) {
   });
 }
 
+function detectCsvDelimiter(text) {
+  const candidates = [",", ";", "\t"];
+  const counts = candidates.reduce((acc, delimiter) => ({ ...acc, [delimiter]: 0 }), {});
+  let insideQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    const next = text[i + 1];
+
+    if (char === '"' && insideQuotes && next === '"') {
+      i++;
+      continue;
+    }
+
+    if (char === '"') {
+      insideQuotes = !insideQuotes;
+      continue;
+    }
+
+    if (!insideQuotes && (char === "\n" || char === "\r")) break;
+
+    if (!insideQuotes && candidates.includes(char)) {
+      counts[char] += 1;
+    }
+  }
+
+  return candidates.sort((a, b) => counts[b] - counts[a])[0] || ",";
+}
+
 function parseCsv(text) {
+  const delimiter = detectCsvDelimiter(text);
   const rows = [];
   let row = [];
   let cell = "";
@@ -157,7 +189,7 @@ function parseCsv(text) {
       i++;
     } else if (char === '"') {
       insideQuotes = !insideQuotes;
-    } else if (char === "," && !insideQuotes) {
+    } else if (char === delimiter && !insideQuotes) {
       row.push(cell);
       cell = "";
     } else if ((char === "\n" || char === "\r") && !insideQuotes) {
@@ -177,6 +209,8 @@ function parseCsv(text) {
     row.push(cell);
     rows.push(row);
   }
+
+  if (!rows.length) return [];
 
   const headers = rows[0].map(normalizeCsvHeader);
 
@@ -257,14 +291,37 @@ async function loadEspaisFromCsv() {
 
 
 async function loadParticipacioFromCsv() {
-  const response = await fetch(PARTICIPACIO_CSV_URL, { cache: "no-store" });
+  const sources = [PARTICIPACIO_API_URL, PARTICIPACIO_CSV_URL];
+  let lastError = null;
 
-  if (!response.ok) {
-    throw new Error(`Error carregant participació: ${response.status}`);
+  for (const source of sources) {
+    try {
+      const response = await fetch(source, { cache: "no-store" });
+
+      if (!response.ok) {
+        throw new Error(`Error carregant participació des de ${source}: ${response.status}`);
+      }
+
+      const csvText = await response.text();
+
+      if (!csvText || !csvText.trim()) {
+        throw new Error(`Participació buida des de ${source}`);
+      }
+
+      const rows = parseCsv(csvText);
+
+      if (!rows.length) {
+        throw new Error(`Participació sense files interpretables des de ${source}`);
+      }
+
+      return rows;
+    } catch (error) {
+      lastError = error;
+      console.warn("Font de participació fallida", source, error);
+    }
   }
 
-  const csvText = await response.text();
-  return parseCsv(csvText);
+  throw lastError || new Error("No s'ha pogut carregar participació");
 }
 
 function normalizeBool(value) {
@@ -6224,7 +6281,6 @@ function ParticipacioView({ rows }) {
 
       const activityStart = isValidDateString(row.dataInici) ? row.dataInici : "";
       const activityEnd = isValidDateString(row.dataFinal) ? row.dataFinal : activityStart;
-
       const inDateRange =
         (!activityStart && !activityEnd) ||
         ((!startDate || activityEnd >= startDate) && (!endDate || activityStart <= endDate));
@@ -6571,7 +6627,10 @@ function App() {
     Promise.all([
       loadPassisFromIndex(),
       loadInscripcionsFromCsv().catch(() => []),
-      loadParticipacioFromCsv().catch(() => []),
+      loadParticipacioFromCsv().catch((error) => {
+        console.error("No s'ha pogut carregar Participació", error);
+        return { __participacioError: error.message || String(error), rows: [] };
+      }),
     ])
       .then(([jsonRows, inscripcionsRowsRaw, participacioRowsRaw]) => {
         const passis = jsonRows
@@ -6626,7 +6685,9 @@ function App() {
           .filter((row) => row.id || row.id_intern || row.id_web || row.nom || row.cognom)
           .map(normalizeInscripcio);
 
-        const participacioNormalitzada = participacioRowsRaw
+        const participacioError = participacioRowsRaw?.__participacioError || "";
+        const participacioRowsSafe = Array.isArray(participacioRowsRaw) ? participacioRowsRaw : [];
+        const participacioNormalitzada = participacioRowsSafe
           .filter((row) => row.id || row.id_intern || row.id_web || row.titol_activitat_cat)
           .map(normalizeParticipacioRow);
 
@@ -6639,7 +6700,10 @@ function App() {
           setSelectedActivityId(passis[0]._row || passis[0].idIntern);
         }
 
-        setStatus(`Dades carregades · ${passis.length} activitats · ${inscripcionsNormalitzades.length} inscripcions · carregant espais…`);
+        setStatus(`Dades carregades · ${passis.length} activitats · ${inscripcionsNormalitzades.length} inscripcions · ${participacioNormalitzada.length} participació · carregant espais…`);
+        if (participacioError) {
+          setError(`Participació no carregada: ${participacioError}`);
+        }
         setLoading(false);
 
         loadEspaisFromCsv()
@@ -6649,10 +6713,10 @@ function App() {
               .map(normalizeSpace);
 
             setApiSpaces(espaisNormalitzats);
-            setStatus(`Dades carregades · ${passis.length} activitats · ${inscripcionsNormalitzades.length} inscripcions · ${espaisNormalitzats.length} espais`);
+            setStatus(`Dades carregades · ${passis.length} activitats · ${inscripcionsNormalitzades.length} inscripcions · ${participacioNormalitzada.length} participació · ${espaisNormalitzats.length} espais`);
           })
           .catch(() => {
-            setStatus(`Dades carregades · ${passis.length} activitats · ${inscripcionsNormalitzades.length} inscripcions · espais pendents`);
+            setStatus(`Dades carregades · ${passis.length} activitats · ${inscripcionsNormalitzades.length} inscripcions · ${participacioNormalitzada.length} participació · espais pendents`);
           });
       })
       .catch((err) => {
