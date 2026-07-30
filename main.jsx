@@ -4153,9 +4153,13 @@ function TypeDonut({ title, data }) {
           {chartData.map((item) => (
             <div className="donutLegendRow" key={item.name}>
               <i style={{ background: item.color }} />
-              <span>{item.name}</span>
-              <b>{item.value}</b>
-              <em>{item.percent}%</em>
+              <div className="donutLegendContent">
+                <span>{item.name}</span>
+                <div className="donutLegendStats">
+                  <b>{item.value}</b>
+                  <em>{item.percent}%</em>
+                </div>
+              </div>
             </div>
           ))}
         </div>
@@ -4201,26 +4205,27 @@ function DistrictBars({ title, data }) {
 
   return (
     <ChartCard title={title} icon="▰" totalLabel={`Total: ${total} activitats`}>
-      <div className="chartBody districtChartBody">
-        <ResponsiveContainer width="100%" height={330}>
+      <div className="chartBody districtChartBody bossDistrictChartBody">
+        <ResponsiveContainer width="100%" height={340}>
           <BarChart
             data={entries}
             layout="vertical"
-            margin={{ top: 10, right: 22, bottom: 10, left: 8 }}
+            margin={{ top: 8, right: 18, bottom: 8, left: 0 }}
+            barCategoryGap={8}
           >
             <CartesianGrid strokeDasharray="3 3" horizontal={false} />
             <XAxis type="number" tickLine={false} axisLine={false} />
             <YAxis
               type="category"
               dataKey="label"
-              width={142}
+              width={170}
               tickLine={false}
               axisLine={false}
               interval={0}
               tick={<DistrictYAxisTick />}
             />
             <Tooltip />
-            <Bar dataKey="value" fill="#2f6fdd" radius={[0, 7, 7, 0]} />
+            <Bar dataKey="value" fill="#2f6fdd" radius={[0, 7, 7, 0]} barSize={18} />
           </BarChart>
         </ResponsiveContainer>
       </div>
@@ -7055,7 +7060,6 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
             <CompactRankList title="Categories" data={categoryData} icon="◩" />
             <TypeDonut title="Idiomes marcats" data={languageData} />
             <TypeDonut title="Accessibilitat" data={accessData} />
-            <TypeDonut title="Pagament" data={paidData} />
             <TypeDonut title="Inscripció prèvia" data={inscriptionPreviousData} />
             <CompactRankList title="Franja horària" data={franjaData} icon="◷" />
             <TypeDonut title="Sostenibilitat" data={sustainabilityData} />
@@ -15160,34 +15164,6 @@ body, button, input, select, textarea { font-family: Montserrat, Arial, sans-ser
   overflow: visible;
 }
 
-.bossDataView .bossGrid.three .donutLegendRow {
-  display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto;
-  gap: 6px;
-  align-items: start;
-  font-size: 12px;
-  line-height: 1.12;
-}
-
-.bossDataView .bossGrid.three .donutLegendRow span {
-  min-width: 0;
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-}
-
-.bossDataView .bossGrid.three .donutLegendRow b,
-.bossDataView .bossGrid.three .donutLegendRow em {
-  justify-self: end;
-  white-space: nowrap;
-  font-size: 12px;
-}
-
-.bossDataView .bossGrid.three .donutLegendRow em {
-  grid-column: 3;
-  grid-row: 2;
-  color: #555;
-}
 
 .bossDataView .districtChartBody {
   width: 100%;
@@ -15197,6 +15173,50 @@ body, button, input, select, textarea { font-family: Montserrat, Arial, sans-ser
 .bossDataView .districtChartBody .recharts-wrapper,
 .bossDataView .districtChartBody .recharts-surface {
   overflow: visible;
+}
+
+.bossDataView .bossGrid.three .donutLegendRow {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  font-size: 12px;
+  line-height: 1.15;
+}
+
+.bossDataView .bossGrid.three .donutLegendContent {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bossDataView .bossGrid.three .donutLegendRow span {
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.bossDataView .bossGrid.three .donutLegendStats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.bossDataView .bossGrid.three .donutLegendStats b,
+.bossDataView .bossGrid.three .donutLegendStats em {
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.bossDataView .bossGrid.three .donutLegendStats em {
+  color: #555;
+}
+
+.bossDistrictChartBody {
+  padding-right: 6px;
 }
 
 @media (max-width: 1420px) {
