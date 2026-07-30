@@ -4193,32 +4193,32 @@ function DistrictYAxisTick({ x, y, payload }) {
 }
 
 function DistrictBars({ title, data }) {
- const entries = toChartEntries(data, 10).map((item) => ({
-  ...item,
-  label: formatDistrictName(item.name),
-}));
+  const entries = toChartEntries(data, 12).map((item) => ({
+    ...item,
+    label: formatDistrictName(item.name),
+  }));
   const total = entries.reduce((sum, item) => sum + item.value, 0);
 
   return (
     <ChartCard title={title} icon="▰" totalLabel={`Total: ${total} activitats`}>
-      <div className="chartBody">
-        <ResponsiveContainer width="100%" height={300}>
+      <div className="chartBody districtChartBody">
+        <ResponsiveContainer width="100%" height={330}>
           <BarChart
-  data={entries}
-  layout="vertical"
-  margin={{ top: 12, right: 34, bottom: 10, left: 115 }}
->
+            data={entries}
+            layout="vertical"
+            margin={{ top: 10, right: 22, bottom: 10, left: 8 }}
+          >
             <CartesianGrid strokeDasharray="3 3" horizontal={false} />
             <XAxis type="number" tickLine={false} axisLine={false} />
             <YAxis
-  type="category"
-  dataKey="label"
-  width={190}
-  tickLine={false}
-  axisLine={false}
-  interval={0}
-  tick={<DistrictYAxisTick />}
-/>
+              type="category"
+              dataKey="label"
+              width={142}
+              tickLine={false}
+              axisLine={false}
+              interval={0}
+              tick={<DistrictYAxisTick />}
+            />
             <Tooltip />
             <Bar dataKey="value" fill="#2f6fdd" radius={[0, 7, 7, 0]} />
           </BarChart>
@@ -6715,7 +6715,11 @@ function BossWebCampaignPanel({ cutoffDate }) {
 
 function bossInCutoff(row, cutoffDate) {
   const start = isValidDateString(row?.dataInici) ? row.dataInici : "";
-  return !start || !cutoffDate || start <= cutoffDate;
+  return Boolean(start) && (!cutoffDate || start <= cutoffDate);
+}
+
+function bossPublicationLabel(row) {
+  return row?.importar ? "Publicades" : "No publicades";
 }
 
 function bossIsFinished(row, cutoffDate) {
@@ -6724,22 +6728,20 @@ function bossIsFinished(row, cutoffDate) {
 }
 
 function bossIsPaid(row) {
-  const text = normalizeLooseText(`${row?.entrada || ""} ${row?.infoInscripcio || ""}`);
-  if (!text) return "Sense dades";
-  if (text.includes("gratuit") || text.includes("gratuït") || text.includes("lliure") || text.includes("free")) return "Gratuïta";
-  if (text.includes("pagament") || text.includes("preu") || text.includes("€") || text.includes("euro")) return "De pagament";
-  return "Sense dades";
+  const entrada = normalizeLooseText(row?.entrada || "");
+  return entrada === "de pagament" ? "De pagament" : "Gratuïta";
+}
+
+function bossInscriptionPreviousLabel(row) {
+  const entrada = normalizeLooseText(row?.entrada || "");
+  return entrada === "de pagament" || entrada === "gratuita amb inscripcio previa"
+    ? "Amb inscripció prèvia"
+    : "Sense inscripció prèvia";
 }
 
 function bossTimeBand(row) {
-  const minutes = parseTimeToMinutes(row?.horaInici);
-  if (minutes === null) return row?.franjaHoraria || "Sense franja";
-  const hour = minutes / 60;
-  if (hour < 10) return "Primera hora";
-  if (hour < 14) return "Matí";
-  if (hour < 17) return "Migdia";
-  if (hour < 20) return "Tarda";
-  return "Vespre / nit";
+  const value = String(row?.franjaHoraria || "").trim();
+  return value || "Sense franja";
 }
 
 function bossHasAccessibility(row) {
@@ -6766,7 +6768,7 @@ function bossLanguageData(rows) {
     "Castellà": rows.filter((row) => row.idiomaCastella).length,
     "Anglès": rows.filter((row) => row.idiomaAngles).length,
     "Francès": rows.filter((row) => row.idiomaFrances).length,
-    "Sense idioma marcat": rows.filter((row) => !row.idiomaCatala && !row.idiomaCastella && !row.idiomaAngles && !row.idiomaFrances).length,
+    "No idioma": rows.filter((row) => !row.idiomaCatala && !row.idiomaCastella && !row.idiomaAngles && !row.idiomaFrances).length,
   };
 }
 
@@ -6875,42 +6877,48 @@ function BossFilters({ cutoffDate, setCutoffDate, filters, setFilters, options }
         <input type="date" value={cutoffDate} onChange={(event) => setCutoffDate(event.target.value)} />
         <button type="button" onClick={() => setCutoffDate("2026-06-30")}>30/06</button>
       </div>
+      <label><span>Publicació</span><select value={filters.status} onChange={(e) => update("status", e.target.value)}><option value="publicades">Publicades</option><option value="no_publicades">No publicades</option><option value="all">Totes</option></select></label>
       <label><span>ABC</span><select value={filters.modalitat} onChange={(e) => update("modalitat", e.target.value)}><option value="all">Totes</option>{options.modalitats.map((item) => <option key={item} value={item}>Modalitat {item}</option>)}</select></label>
       <label><span>Responsable</span><select value={filters.manager} onChange={(e) => update("manager", e.target.value)}><option value="all">Totes</option>{options.managers.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>
       <label><span>Districte</span><select value={filters.district} onChange={(e) => update("district", e.target.value)}><option value="all">Tots</option>{options.districts.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
       <label><span>Categoria</span><select value={filters.category} onChange={(e) => update("category", e.target.value)}><option value="all">Totes</option>{options.categories.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
-      <label><span>Dades</span><select value={filters.data} onChange={(e) => update("data", e.target.value)}><option value="all">Totes</option><option value="inscripcions">Amb inscripcions</option><option value="aforament">Amb aforament</option><option value="pagament">De pagament</option><option value="gratis">Gratuïtes</option><option value="access">Amb accessibilitat</option></select></label>
-      <button type="button" onClick={() => setFilters({ modalitat: "all", manager: "all", district: "all", category: "all", data: "all" })}>Netejar</button>
+      <label><span>Dades</span><select value={filters.data} onChange={(e) => update("data", e.target.value)}><option value="all">Totes</option><option value="inscripcio_previa">Amb inscripció prèvia</option><option value="aforament">Amb aforament</option><option value="pagament">De pagament</option><option value="gratis">Gratuïtes</option><option value="access">Amb accessibilitat</option></select></label>
+      <button type="button" onClick={() => setFilters({ status: "publicades", modalitat: "all", manager: "all", district: "all", category: "all", data: "all" })}>Netejar</button>
     </section>
   );
 }
 
 function BossDataView({ section, rows, inscripcions = [], participacio = [], apiSpaces = [] }) {
   const [cutoffDate, setCutoffDate] = useState("2026-06-30");
-  const [filters, setFilters] = useState({ modalitat: "all", manager: "all", district: "all", category: "all", data: "all" });
+  const [filters, setFilters] = useState({ status: "publicades", modalitat: "all", manager: "all", district: "all", category: "all", data: "all" });
 
-  const publishedCutoffRows = useMemo(() => rows.filter((row) => row.importar && bossInCutoff(row, cutoffDate)), [rows, cutoffDate]);
+  const cutoffRows = useMemo(() => rows.filter((row) => bossInCutoff(row, cutoffDate)), [rows, cutoffDate]);
+  const statusCutoffRows = useMemo(() => cutoffRows.filter((row) => {
+    if (filters.status === "publicades") return row.importar;
+    if (filters.status === "no_publicades") return !row.importar;
+    return true;
+  }), [cutoffRows, filters.status]);
   const options = useMemo(() => ({
-    modalitats: Array.from(new Set(publishedCutoffRows.map((row) => getModalitatKey(row.modalitat)).filter(Boolean))).sort(),
-    managers: Array.from(new Map(publishedCutoffRows.map((row) => [getManagerKey(row.encarregada), getManagerLabel(row.encarregada)]).filter(([key]) => key)).entries()).map(([key, label]) => ({ key, label })).sort((a, b) => a.label.localeCompare(b.label, "ca")),
-    districts: Array.from(new Set(publishedCutoffRows.map((row) => row.districte).filter(Boolean))).sort((a, b) => a.localeCompare(b, "ca")),
-    categories: Array.from(new Set(publishedCutoffRows.map((row) => row.categoria).filter(Boolean))).sort((a, b) => a.localeCompare(b, "ca")),
-  }), [publishedCutoffRows]);
+    modalitats: Array.from(new Set(statusCutoffRows.map((row) => getModalitatKey(row.modalitat)).filter(Boolean))).sort(),
+    managers: Array.from(new Map(statusCutoffRows.map((row) => [getManagerKey(row.encarregada), getManagerLabel(row.encarregada)]).filter(([key]) => key)).entries()).map(([key, label]) => ({ key, label })).sort((a, b) => a.label.localeCompare(b.label, "ca")),
+    districts: Array.from(new Set(statusCutoffRows.map((row) => row.districte).filter(Boolean))).sort((a, b) => a.localeCompare(b, "ca")),
+    categories: Array.from(new Set(statusCutoffRows.map((row) => row.categoria).filter(Boolean))).sort((a, b) => a.localeCompare(b, "ca")),
+  }), [statusCutoffRows]);
 
-  const filteredRows = useMemo(() => publishedCutoffRows.filter((row) => {
+  const filteredRows = useMemo(() => statusCutoffRows.filter((row) => {
     const matchesModalitat = filters.modalitat === "all" || getModalitatKey(row.modalitat) === filters.modalitat;
     const matchesManager = filters.manager === "all" || getManagerKey(row.encarregada) === filters.manager;
     const matchesDistrict = filters.district === "all" || row.districte === filters.district;
     const matchesCategory = filters.category === "all" || row.categoria === filters.category;
     const matchesData =
       filters.data === "all" ||
-      (filters.data === "inscripcions" && row.enllacInscripcions) ||
+      (filters.data === "inscripcio_previa" && bossInscriptionPreviousLabel(row) === "Amb inscripció prèvia") ||
       (filters.data === "aforament" && row.aforament) ||
       (filters.data === "pagament" && bossIsPaid(row) === "De pagament") ||
       (filters.data === "gratis" && bossIsPaid(row) === "Gratuïta") ||
       (filters.data === "access" && bossHasAccessibility(row));
     return matchesModalitat && matchesManager && matchesDistrict && matchesCategory && matchesData;
-  }), [publishedCutoffRows, filters]);
+  }), [statusCutoffRows, filters]);
 
   const idWebSet = useMemo(() => new Set(filteredRows.map((row) => row.idWeb).filter(Boolean)), [filteredRows]);
   const idWebToActivity = useMemo(() => {
@@ -6933,8 +6941,10 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
   const physicalVisitors = sumParticipation(physicalRows, "visitants");
   const audiovisualVisitors = sumParticipation(audiovisualRows, "visitants");
   const inscrits = filteredInscripcions.reduce((sum, row) => sum + (row.entrades || 1), 0);
-  const passisAmbInscripcions = filteredRows.filter((row) => row.enllacInscripcions).length;
+  const publicadesCount = filteredRows.filter((row) => row.importar).length;
+  const noPublicadesCount = filteredRows.filter((row) => !row.importar).length;
   const passisAmbAforament = filteredRows.filter((row) => row.aforament).length;
+  const passisAmbInscripcioPrevia = filteredRows.filter((row) => bossInscriptionPreviousLabel(row) === "Amb inscripció prèvia").length;
   const absentismeRows = filteredParticipacio.filter((row) => row.teInscripcions && row.hasInscritsData && row.hasVisitantsData);
   const inscritsAmbVisitants = sumParticipation(absentismeRows, "inscrits");
   const visitantsAmbInscrits = sumParticipation(absentismeRows, "visitants");
@@ -6944,10 +6954,11 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
 
   const abcData = countBy(filteredRows.map((row) => ({ modalitat: getModalitatKey(row.modalitat) || "Sense ABC" })), "modalitat");
   const managerData = countBy(filteredRows.map((row) => ({ manager: getManagerLabel(row.encarregada) })), "manager");
-  const districtData = countBy(filteredRows, "districte");
+  const districtData = countBy(filteredRows.map((row) => ({ districte: row.districte || "Fora BCN" })), "districte");
   const categoryData = countBy(filteredRows, "categoria");
   const franjaData = bossCountPercentData(filteredRows, bossTimeBand);
   const paidData = bossCountPercentData(filteredRows, bossIsPaid);
+  const inscriptionPreviousData = bossCountPercentData(filteredRows, bossInscriptionPreviousLabel);
   const accessData = { "Amb accessibilitat": filteredRows.filter(bossHasAccessibility).length, "Sense / no informada": filteredRows.filter((row) => !bossHasAccessibility(row)).length };
   const sustainabilityData = bossCountPercentData(filteredRows, bossSustainabilityLabel);
   const languageData = bossLanguageData(filteredRows);
@@ -7029,10 +7040,12 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
 
       {section === "boss_programa" && (
         <>
-          <section className="bossKpiGrid">
-            <BossBigNumber label="Amb inscripcions" value={passisAmbInscripcions} hint={bossPercent(passisAmbInscripcions, filteredRows.length)} />
-            <BossBigNumber label="Amb aforament" value={passisAmbAforament} hint={bossPercent(passisAmbAforament, filteredRows.length)} />
+          <section className="bossKpiGrid bossProgramKpis">
+            <BossBigNumber label="Passis iniciats" value={filteredRows.length} hint={filters.status === "publicades" ? "Publicades" : filters.status === "no_publicades" ? "No publicades" : `${publicadesCount} publicades · ${noPublicadesCount} no publicades`} />
+            <BossBigNumber label="Propostes iniciades" value={uniqueCount(filteredRows, "id")} hint="ID únic amb passi al tall" />
             <BossBigNumber label="Gratuïtes" value={paidData["Gratuïta"] || 0} hint={bossPercent(paidData["Gratuïta"] || 0, filteredRows.length)} />
+            <BossBigNumber label="Amb inscripció prèvia" value={passisAmbInscripcioPrevia} hint={bossPercent(passisAmbInscripcioPrevia, filteredRows.length)} />
+            <BossBigNumber label="Amb aforament" value={passisAmbAforament} hint={bossPercent(passisAmbAforament, filteredRows.length)} />
             <BossBigNumber label="Amb accessibilitat" value={accessData["Amb accessibilitat"]} hint={bossPercent(accessData["Amb accessibilitat"], filteredRows.length)} />
           </section>
           <div className="bossGrid three">
@@ -7043,6 +7056,7 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
             <TypeDonut title="Idiomes marcats" data={languageData} />
             <TypeDonut title="Accessibilitat" data={accessData} />
             <TypeDonut title="Pagament" data={paidData} />
+            <TypeDonut title="Inscripció prèvia" data={inscriptionPreviousData} />
             <CompactRankList title="Franja horària" data={franjaData} icon="◷" />
             <TypeDonut title="Sostenibilitat" data={sustainabilityData} />
           </div>
@@ -7282,15 +7296,15 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
         <>
           <section className="bossKpiGrid">
             <BossBigNumber label="Sense aforament" value={filteredRows.filter((row) => !row.aforament).length} />
-            <BossBigNumber label="Sense inscripcions" value={filteredRows.filter((row) => !row.enllacInscripcions).length} />
+            <BossBigNumber label="Sense inscripció prèvia" value={filteredRows.filter((row) => bossInscriptionPreviousLabel(row) !== "Amb inscripció prèvia").length} />
             <BossBigNumber label="Sense districte" value={filteredRows.filter((row) => !row.districte).length} />
             <BossBigNumber label="Sense categoria" value={filteredRows.filter((row) => !row.categoria).length} />
           </section>
           <div className="bossGrid two">
             <TypeDonut title="Cobertura aforament" data={{ "Amb aforament": passisAmbAforament, "Sense aforament": filteredRows.length - passisAmbAforament }} />
-            <TypeDonut title="Cobertura inscripcions" data={{ "Amb inscripció": passisAmbInscripcions, "Sense inscripció": filteredRows.length - passisAmbInscripcions }} />
-            <CompactRankList title="Problemes de qualitat" data={{ "Sense aforament": filteredRows.filter((row) => !row.aforament).length, "Sense inscripcions": filteredRows.filter((row) => !row.enllacInscripcions).length, "Sense districte": filteredRows.filter((row) => !row.districte).length, "Sense categoria": filteredRows.filter((row) => !row.categoria).length, "Sense accessibilitat": filteredRows.filter((row) => !bossHasAccessibility(row)).length, "Sense anglès": filteredRows.filter((row) => !row.idiomaAngles).length }} icon="⚠" />
-            <BossMiniTable title="Fitxes crítiques per completar informe" rows={filteredRows.filter((row) => !row.aforament || !row.districte || !row.categoria || !row.enllacInscripcions).slice(0, 60)} columns={[{ key: "idIntern", label: "ID" }, { key: "titolWeb", label: "Activitat", render: (r) => <><strong>{r.titolWeb || r.titol}</strong><span>{r.categoria || "Sense categoria"} · {r.districte || "Sense districte"}</span></> }, { key: "issues", label: "Pendent", render: (r) => [!r.aforament && "aforament", !r.enllacInscripcions && "inscripció", !r.districte && "districte", !r.categoria && "categoria"].filter(Boolean).join(" · ") }]} />
+            <TypeDonut title="Cobertura inscripció prèvia" data={{ "Amb inscripció prèvia": passisAmbInscripcioPrevia, "Sense inscripció prèvia": filteredRows.length - passisAmbInscripcioPrevia }} />
+            <CompactRankList title="Problemes de qualitat" data={{ "Sense aforament": filteredRows.filter((row) => !row.aforament).length, "Sense inscripció prèvia": filteredRows.filter((row) => bossInscriptionPreviousLabel(row) !== "Amb inscripció prèvia").length, "Sense districte": filteredRows.filter((row) => !row.districte).length, "Sense categoria": filteredRows.filter((row) => !row.categoria).length, "Sense accessibilitat": filteredRows.filter((row) => !bossHasAccessibility(row)).length, "Sense anglès": filteredRows.filter((row) => !row.idiomaAngles).length }} icon="⚠" />
+            <BossMiniTable title="Fitxes crítiques per completar informe" rows={filteredRows.filter((row) => !row.aforament || !row.districte || !row.categoria).slice(0, 60)} columns={[{ key: "idIntern", label: "ID" }, { key: "titolWeb", label: "Activitat", render: (r) => <><strong>{r.titolWeb || r.titol}</strong><span>{r.categoria || "Sense categoria"} · {r.districte || "Sense districte"}</span></> }, { key: "issues", label: "Pendent", render: (r) => [!r.aforament && "aforament", !r.districte && "districte", !r.categoria && "categoria"].filter(Boolean).join(" · ") }]} />
           </div>
         </>
       )}
@@ -15094,6 +15108,119 @@ body, button, input, select, textarea { font-family: Montserrat, Arial, sans-ser
 
   .bossPlausibleFrame {
     height: 360px;
+  }
+}
+
+
+/* DATA INFORME BOSS · Ajustos pestanya Programa */
+.bossFilters {
+  grid-template-columns: 1.25fr repeat(6, minmax(128px, 1fr)) auto;
+}
+
+.bossProgramKpis {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.bossDataView .bossGrid.three .chartCard {
+  overflow: hidden;
+}
+
+.bossDataView .bossGrid.three .donutCardBody {
+  grid-template-columns: 46% minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.bossDataView .bossGrid.three .inscriptionsSvgDonutWrap {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bossDataView .bossGrid.three .inscriptionsSvgDonut {
+  width: 176px !important;
+  height: 176px !important;
+  max-width: 100%;
+}
+
+.bossDataView .bossGrid.three .inscriptionsSvgDonutCenter strong {
+  font-size: 30px;
+}
+
+.bossDataView .bossGrid.three .inscriptionsSvgDonutCenter span {
+  font-size: 11px;
+}
+
+.bossDataView .bossGrid.three .inscriptionsDonutLegend {
+  min-width: 0;
+  width: 100%;
+  overflow: visible;
+}
+
+.bossDataView .bossGrid.three .donutLegendRow {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: start;
+  font-size: 12px;
+  line-height: 1.12;
+}
+
+.bossDataView .bossGrid.three .donutLegendRow span {
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.bossDataView .bossGrid.three .donutLegendRow b,
+.bossDataView .bossGrid.three .donutLegendRow em {
+  justify-self: end;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.bossDataView .bossGrid.three .donutLegendRow em {
+  grid-column: 3;
+  grid-row: 2;
+  color: #555;
+}
+
+.bossDataView .districtChartBody {
+  width: 100%;
+  min-width: 0;
+}
+
+.bossDataView .districtChartBody .recharts-wrapper,
+.bossDataView .districtChartBody .recharts-surface {
+  overflow: visible;
+}
+
+@media (max-width: 1420px) {
+  .bossFilters {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .bossProgramKpis,
+  .bossKpiGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .bossGrid.three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .bossFilters,
+  .bossProgramKpis,
+  .bossKpiGrid,
+  .bossGrid.three {
+    grid-template-columns: 1fr;
+  }
+  .bossDataView .bossGrid.three .donutCardBody {
+    grid-template-columns: 1fr;
   }
 }
 
