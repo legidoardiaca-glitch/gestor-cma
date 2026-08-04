@@ -6778,8 +6778,14 @@ function bossLanguageData(rows) {
 }
 
 function bossIsAudiovisual(row) {
+  const categoria = normalizeLooseText(row?.categoria || "");
   const text = normalizeLooseText(`${row?.categoria || ""} ${row?.modalitat || ""} ${row?.assistencia || ""} ${row?.entrada || ""} ${row?.titol || ""}`);
-  return ["audiovisual", "stream", "streaming", "online", "digital", "video", "visualitz", "reproduccions", "youtube", "webinar"].some((term) => text.includes(term));
+
+  // Criteri BOSS: la categoria "Des de casa" correspon a activitats online, TV o audiovisuals.
+  // No s'ha de barrejar amb assistència física, ocupació ni territori presencial.
+  if (categoria === "des de casa" || categoria.includes("des de casa")) return true;
+
+  return ["audiovisual", "stream", "streaming", "online", "digital", "video", "visualitz", "reproduccions", "youtube", "webinar", "televisio", "tv"].some((term) => text.includes(term));
 }
 
 function bossParticipationScope(participacio, cutoffDate) {
