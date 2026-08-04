@@ -4082,20 +4082,21 @@ function ChartCard({ title, totalLabel, icon, children }) {
   );
 }
 
-function TypeDonut({ title, data }) {
+function TypeDonut({ title, data, centerLabel = "activitats", totalLabel }) {
   const entries = toChartEntries(data, 8);
   const total = entries.reduce((sum, item) => sum + item.value, 0) || 1;
   const chartData = entries.map((item) => ({
     ...item,
     percent: Math.round((item.value / total) * 100),
   }));
+  const displayNumber = (value) => Number(value) > 999 ? formatParticipationNumber(value) : value;
 
   const radius = 72;
   const circumference = 2 * Math.PI * radius;
   let offset = 0;
 
   return (
-    <ChartCard title={title} icon="◔" totalLabel={`Total: ${total} activitats`}>
+    <ChartCard title={title} icon="◔" totalLabel={totalLabel || `Total: ${displayNumber(total)} activitats`}>
       <div className="donutCardBody inscriptionsDonutBody">
         <div className="inscriptionsSvgDonutWrap">
           <svg
@@ -4144,8 +4145,8 @@ function TypeDonut({ title, data }) {
           </svg>
 
           <div className="donutCenter inscriptionsSvgDonutCenter">
-            <strong>{total}</strong>
-            <span>activitats</span>
+            <strong>{displayNumber(total)}</strong>
+            <span>{centerLabel}</span>
           </div>
         </div>
 
@@ -4156,7 +4157,7 @@ function TypeDonut({ title, data }) {
               <div className="donutLegendContent">
                 <span>{item.name}</span>
                 <div className="donutLegendStats">
-                  <b>{item.value}</b>
+                  <b>{displayNumber(item.value)}</b>
                   <em>{item.percent}%</em>
                 </div>
               </div>
@@ -6967,6 +6968,7 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
   const audiovisualRows = filteredParticipacio.filter(bossIsAudiovisual);
   const physicalVisitors = sumParticipation(physicalRows, "visitants");
   const audiovisualVisitors = audiovisualRows.reduce((sum, row) => sum + getBossAudiovisualValue(row), 0);
+  const participationReachTotal = physicalVisitors + audiovisualVisitors;
   const inscrits = filteredInscripcions.reduce((sum, row) => sum + (row.entrades || 1), 0);
   const publicadesCount = filteredRows.filter((row) => row.importar).length;
   const noPublicadesCount = filteredRows.filter((row) => !row.importar).length;
@@ -7057,7 +7059,7 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
           </section>
 
           <div className="bossGrid two">
-            <TypeDonut title="Tres capes de participació" data={{ "Demanda · inscripcions": inscrits, "Física · visitants": physicalVisitors, "Audiovisual · abast": audiovisualVisitors }} />
+            <TypeDonut title="Dues capes de participació" data={{ "Audiovisual · abast": audiovisualVisitors, "Física · participació": physicalVisitors }} centerLabel="persones" totalLabel={`Total: ${formatParticipationNumber(participationReachTotal)}`} />
             <MonthActivityInscriptionChart title="Passis vs inscripcions per mes" activitiesData={countBy(filteredRows.filter((row) => isValidDateString(row.dataInici)).map((row) => ({ mes: getMonthKey(row.dataInici) })), "mes")} inscriptionsData={getInscriptionsByMonth(filteredInscripcions, idWebToActivity)} />
             <BossHorizontalMetric title="Top 10 assistència física" data={topPhysical.map((row) => ({ name: row.titol || row.idIntern || row.idWeb, value: row.visitants || 0 }))} />
             <BossHorizontalMetric title="Top 10 audiovisual separat" data={topAudiovisual.map((row) => ({ name: row.titol || row.idIntern || row.idWeb, value: getBossAudiovisualValue(row) }))} />
@@ -7093,15 +7095,15 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
         <>
           <section className="bossKpiGrid">
             <BossBigNumber label="Assistència física" value={formatParticipationNumber(physicalVisitors)} />
-            <BossBigNumber label="Audiovisual" value={formatParticipationNumber(audiovisualVisitors)} />
-            <BossBigNumber label="Ocupació" value={formatParticipationPercent(ocupacio)} />
-            <BossBigNumber label="Absentisme" value={formatParticipationPercent(absentisme)} />
+            <BossBigNumber label="Abast audiovisual" value={formatParticipationNumber(audiovisualVisitors)} hint="No entra a ocupació ni territori" />
+            <BossBigNumber label="Ocupació comparable" value={formatParticipationPercent(ocupacio)} hint={`${occupancyRows.length} activitats comparables`} />
+            <BossBigNumber label="Absentisme comparable" value={formatParticipationPercent(absentisme)} hint={`${absentismeRows.length} activitats comparables`} />
           </section>
           <div className="bossGrid two">
             <BossMiniTable title="Top 10 assistència física" rows={topPhysical} columns={[{ key: "rank", label: "#", render: (_, i) => i + 1 }, { key: "titol", label: "Activitat", render: (r) => <><strong>{r.titol || "Sense títol"}</strong><span>{r.categoria} · {r.districte}</span></> }, { key: "visitants", label: "Visitants", render: (r) => formatParticipationNumber(r.visitants) }]} />
             <BossMiniTable title="Top 10 audiovisual" rows={topAudiovisual} columns={[{ key: "rank", label: "#", render: (_, i) => i + 1 }, { key: "titol", label: "Activitat", render: (r) => <><strong>{r.titol || "Sense títol"}</strong><span>{r.categoria} · {r.districte}</span></> }, { key: "visitants", label: "Visualitzacions", render: (r) => formatParticipationNumber(getBossAudiovisualValue(r)) }]} />
             <BossMiniTable title="Absentisme per categoria" rows={absenteeismByCategory} columns={[{ key: "name", label: "Categoria" }, { key: "inscrits", label: "Inscrits", render: (r) => formatParticipationNumber(r.inscrits) }, { key: "visitants", label: "Visitants", render: (r) => formatParticipationNumber(r.visitants) }, { key: "absentisme", label: "% absentisme", render: (r) => formatParticipationPercent(r.absentisme) }, { key: "ocupacio", label: "% ocupació", render: (r) => formatParticipationPercent(r.ocupacio) }]} />
-            <TypeDonut title="Assistència física vs audiovisual" data={{ "Física": physicalVisitors, "Audiovisual": audiovisualVisitors }} />
+            <TypeDonut title="Dues capes de participació" data={{ "Audiovisual · abast": audiovisualVisitors, "Física · participació": physicalVisitors }} centerLabel="persones" totalLabel={`Total: ${formatParticipationNumber(participationReachTotal)}`} />
           </div>
         </>
       )}
@@ -15050,6 +15052,105 @@ body, button, input, select, textarea { font-family: Montserrat, Arial, sans-ser
   color: rgba(255,255,255,.74);
   font-weight: 700;
   line-height: 1.55;
+}
+
+
+/* DATA INFORME BOSS · Ajustos Resum/Participació */
+.bossHero {
+  grid-template-columns: minmax(360px, .72fr) minmax(0, 1.28fr);
+}
+
+.bossHeroNumbers.audited {
+  min-width: 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.bossHero .bossBigNumber {
+  min-width: 0;
+  overflow: hidden;
+  padding: 18px 14px;
+}
+
+.bossHero .bossBigNumber strong {
+  font-size: clamp(30px, 3vw, 48px);
+  line-height: .9;
+  overflow-wrap: anywhere;
+}
+
+.bossMetricRow div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.bossMetricRow b {
+  max-width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bossMetricRow span {
+  justify-self: end;
+  white-space: nowrap;
+  font-weight: 950;
+}
+
+.bossDataView .bossGrid.two .bossPanel {
+  overflow: hidden;
+}
+
+.bossDataView .bossGrid.two .donutCardBody {
+  grid-template-columns: minmax(240px, 42%) minmax(0, 1fr);
+  gap: 18px;
+  align-items: center;
+  min-width: 0;
+}
+
+.bossDataView .bossGrid.two .inscriptionsDonutLegend {
+  min-width: 0;
+  width: 100%;
+}
+
+.bossDataView .bossGrid.two .donutLegendRow {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.bossDataView .bossGrid.two .donutLegendContent {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bossDataView .bossGrid.two .donutLegendRow span {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.15;
+}
+
+.bossDataView .bossGrid.two .donutLegendStats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.bossDataView .bossGrid.two .donutLegendStats b,
+.bossDataView .bossGrid.two .donutLegendStats em {
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.bossDataView .bossGrid.two .inscriptionsSvgDonut {
+  max-width: 230px;
+  max-height: 230px;
 }
 
 @media (max-width: 1400px) {
