@@ -6788,6 +6788,22 @@ function bossIsAudiovisual(row) {
   return ["audiovisual", "stream", "streaming", "online", "digital", "video", "visualitz", "reproduccions", "youtube", "webinar", "televisio", "tv"].some((term) => text.includes(term));
 }
 
+function getBossAudiovisualValue(row) {
+  // Camp nou del Google Sheets d'inscripcions: DES DE CASA.
+  // És la dada prioritària per a les audiències online de les activitats de categoria “Des de casa”.
+  const desDeCasa = Number(row?.desDeCasa) || parseParticipationNumber(row?.des_de_casa);
+  if (desDeCasa > 0) return desDeCasa;
+
+  const visitants = Number(row?.visitants) || 0;
+  if (visitants > 0) return visitants;
+
+  // Fallback antic: alguns registres podien tenir el número al camp ASSISTÈNCIA.
+  const assistencia = parseParticipationNumber(row?.assistencia);
+  if (assistencia > 0) return assistencia;
+
+  return 0;
+}
+
 function bossParticipationScope(participacio, cutoffDate) {
   return participacio.filter((row) => bossInCutoff(row, cutoffDate));
 }
@@ -6950,7 +6966,7 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
   const physicalRows = filteredParticipacio.filter((row) => !bossIsAudiovisual(row));
   const audiovisualRows = filteredParticipacio.filter(bossIsAudiovisual);
   const physicalVisitors = sumParticipation(physicalRows, "visitants");
-  const audiovisualVisitors = sumParticipation(audiovisualRows, "visitants");
+  const audiovisualVisitors = audiovisualRows.reduce((sum, row) => sum + getBossAudiovisualValue(row), 0);
   const inscrits = filteredInscripcions.reduce((sum, row) => sum + (row.entrades || 1), 0);
   const publicadesCount = filteredRows.filter((row) => row.importar).length;
   const noPublicadesCount = filteredRows.filter((row) => !row.importar).length;
@@ -6974,7 +6990,7 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
   const sustainabilityData = bossCountPercentData(filteredRows, bossSustainabilityLabel);
   const languageData = bossLanguageData(filteredRows);
   const topPhysical = [...physicalRows].sort((a, b) => b.visitants - a.visitants).slice(0, 10);
-  const topAudiovisual = [...audiovisualRows].sort((a, b) => b.visitants - a.visitants).slice(0, 10);
+  const topAudiovisual = [...audiovisualRows].sort((a, b) => getBossAudiovisualValue(b) - getBossAudiovisualValue(a)).slice(0, 10);
   const absenteeismByCategory = bossAbsenteeismByCategory(filteredParticipacio);
   const topSpaces = countBy(filteredRows, "espai");
   const spaceCount = uniqueCount(filteredRows, "espai");
@@ -7044,7 +7060,7 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
             <TypeDonut title="Tres capes de participació" data={{ "Demanda · inscripcions": inscrits, "Física · visitants": physicalVisitors, "Audiovisual · abast": audiovisualVisitors }} />
             <MonthActivityInscriptionChart title="Passis vs inscripcions per mes" activitiesData={countBy(filteredRows.filter((row) => isValidDateString(row.dataInici)).map((row) => ({ mes: getMonthKey(row.dataInici) })), "mes")} inscriptionsData={getInscriptionsByMonth(filteredInscripcions, idWebToActivity)} />
             <BossHorizontalMetric title="Top 10 assistència física" data={topPhysical.map((row) => ({ name: row.titol || row.idIntern || row.idWeb, value: row.visitants || 0 }))} />
-            <BossHorizontalMetric title="Top 10 audiovisual separat" data={topAudiovisual.map((row) => ({ name: row.titol || row.idIntern || row.idWeb, value: row.visitants || 0 }))} />
+            <BossHorizontalMetric title="Top 10 audiovisual separat" data={topAudiovisual.map((row) => ({ name: row.titol || row.idIntern || row.idWeb, value: getBossAudiovisualValue(row) }))} />
           </div>
         </>
       )}
@@ -7083,7 +7099,7 @@ function BossDataView({ section, rows, inscripcions = [], participacio = [], api
           </section>
           <div className="bossGrid two">
             <BossMiniTable title="Top 10 assistència física" rows={topPhysical} columns={[{ key: "rank", label: "#", render: (_, i) => i + 1 }, { key: "titol", label: "Activitat", render: (r) => <><strong>{r.titol || "Sense títol"}</strong><span>{r.categoria} · {r.districte}</span></> }, { key: "visitants", label: "Visitants", render: (r) => formatParticipationNumber(r.visitants) }]} />
-            <BossMiniTable title="Top 10 audiovisual" rows={topAudiovisual} columns={[{ key: "rank", label: "#", render: (_, i) => i + 1 }, { key: "titol", label: "Activitat", render: (r) => <><strong>{r.titol || "Sense títol"}</strong><span>{r.categoria} · {r.districte}</span></> }, { key: "visitants", label: "Visualitzacions", render: (r) => formatParticipationNumber(r.visitants) }]} />
+            <BossMiniTable title="Top 10 audiovisual" rows={topAudiovisual} columns={[{ key: "rank", label: "#", render: (_, i) => i + 1 }, { key: "titol", label: "Activitat", render: (r) => <><strong>{r.titol || "Sense títol"}</strong><span>{r.categoria} · {r.districte}</span></> }, { key: "visitants", label: "Visualitzacions", render: (r) => formatParticipationNumber(getBossAudiovisualValue(r)) }]} />
             <BossMiniTable title="Absentisme per categoria" rows={absenteeismByCategory} columns={[{ key: "name", label: "Categoria" }, { key: "inscrits", label: "Inscrits", render: (r) => formatParticipationNumber(r.inscrits) }, { key: "visitants", label: "Visitants", render: (r) => formatParticipationNumber(r.visitants) }, { key: "absentisme", label: "% absentisme", render: (r) => formatParticipationPercent(r.absentisme) }, { key: "ocupacio", label: "% ocupació", render: (r) => formatParticipationPercent(r.ocupacio) }]} />
             <TypeDonut title="Assistència física vs audiovisual" data={{ "Física": physicalVisitors, "Audiovisual": audiovisualVisitors }} />
           </div>
@@ -9018,6 +9034,8 @@ function normalizeParticipacioRow(row) {
     aforament,
     inscrits,
     visitants,
+    desDeCasa: parseParticipationNumber(row.des_de_casa || row.desdecasa || row.audiencia_online || row.audiencies_online),
+    hasDesDeCasaData: String(row.des_de_casa ?? row.desdecasa ?? row.audiencia_online ?? row.audiencies_online ?? "").trim() !== "",
     hasInscritsData,
     hasVisitantsData,
     hasAforamentData,
