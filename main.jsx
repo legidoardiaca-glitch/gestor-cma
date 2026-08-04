@@ -3732,6 +3732,11 @@ function DashboardView({ rows, inscripcions = [] }) {
     "mes"
   );
 
+  const rowsWithoutMonth2026 = filteredRows.filter((row) => {
+    const month = isValidDateString(row.dataInici) ? getMonthKey(row.dataInici) : "";
+    return !month || !month.startsWith("2026-");
+  });
+
   const inscriptionsByMonth = getInscriptionsByMonth(filteredInscripcions, idWebToActivity);
   const districtComparison = getDistrictActivityInscriptionComparison(filteredRows, filteredInscripcions, idWebToActivity);
   const topActivityInscriptions = getTopActivityInscriptions(filteredInscripcions, idWebToActivity);
@@ -3915,6 +3920,48 @@ function DashboardView({ rows, inscripcions = [] }) {
         <ManagerBars title="Activitats per encarregada" data={managerData} />
         <MonthBarChart title="Activitats per mes · 2026" data={monthData} />
       </div>
+
+      {rowsWithoutMonth2026.length > 0 && (
+        <section className="dashboardAuditPanel">
+          <div className="dashboardAuditHead">
+            <div>
+              <span>Control de dades</span>
+              <h2>Activitats que no entren a “Activitats per mes · 2026”</h2>
+            </div>
+            <b>{rowsWithoutMonth2026.length} activitats</b>
+          </div>
+          <p>
+            Aquestes activitats sí que entren al recompte general per tipologia, però no es poden col·locar
+            dins el gràfic mensual de 2026 perquè no tenen data d’inici vàlida o no cauen dins de 2026.
+          </p>
+          <div className="dashboardAuditTableWrap">
+            <table className="dashboardAuditTable">
+              <thead>
+                <tr>
+                  <th>ID intern</th>
+                  <th>Títol</th>
+                  <th>Categoria</th>
+                  <th>Encarregada</th>
+                  <th>Districte</th>
+                  <th>Data inici</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rowsWithoutMonth2026.map((row, index) => (
+                  <tr key={`${row.idIntern || row.idWeb || row.id || "sense-id"}-${index}`}>
+                    <td>{row.idIntern || row.idWeb || row.id || "—"}</td>
+                    <td>{row.titol || "Sense títol"}</td>
+                    <td>{row.categoria || "—"}</td>
+                    <td>{getManagerLabel(row.encarregada) || "—"}</td>
+                    <td>{row.districte || "—"}</td>
+                    <td>{row.dataInici || "Sense data"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <div className="dashboardChartsGrid dashboardExtraGrid">
         <MonthActivityInscriptionChart
@@ -15367,6 +15414,89 @@ body, button, input, select, textarea { font-family: Montserrat, Arial, sans-ser
   .bossDataView .bossGrid.three .donutCardBody {
     grid-template-columns: 1fr;
   }
+}
+
+
+.dashboardAuditPanel {
+  margin: 18px 0 22px;
+  padding: 22px;
+  border: 1px solid #e2dfda;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 18px 40px rgba(0,0,0,0.06);
+}
+
+.dashboardAuditHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+  margin-bottom: 10px;
+}
+
+.dashboardAuditHead span {
+  display: block;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #777;
+  font-weight: 900;
+  margin-bottom: 4px;
+}
+
+.dashboardAuditHead h2 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.1;
+}
+
+.dashboardAuditHead b {
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: #111;
+  color: #fff;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.dashboardAuditPanel p {
+  margin: 0 0 16px;
+  max-width: 950px;
+  color: #5f5f5f;
+  line-height: 1.45;
+}
+
+.dashboardAuditTableWrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.dashboardAuditTable {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 900px;
+  font-size: 13px;
+}
+
+.dashboardAuditTable th,
+.dashboardAuditTable td {
+  padding: 12px 10px;
+  border-bottom: 1px solid #ece9e4;
+  text-align: left;
+  vertical-align: top;
+}
+
+.dashboardAuditTable th {
+  background: #111;
+  color: #fff;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 11px;
+}
+
+.dashboardAuditTable td:first-child {
+  font-weight: 900;
+  white-space: nowrap;
 }
 
 `;
