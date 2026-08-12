@@ -17,6 +17,7 @@ import {
 import { toJpeg, toPng } from "html-to-image";
 import jsPDF from "jspdf";
 import { createRoot } from "react-dom/client";
+import { Analytics } from "@vercel/analytics/react";
 
 const DATA_URL = "/api/data";
 
@@ -9707,6 +9708,7 @@ function App() {
         {view === "inscripcions" && <InscripcionsView inscripcions={inscripcions} />}
         {view === "participacio" && <ParticipacioView rows={participacio} />}
       </Shell>
+      <Analytics />
       <style>{css}</style>
     </>
   );
