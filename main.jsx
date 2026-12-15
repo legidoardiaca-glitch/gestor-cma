@@ -848,15 +848,15 @@ function getVisibleNavItems(role) {
   const allItems = [
     ["dashboard", "Dashboard"],
     ["temps", "Temps de Capitalitat"],
-    ["direccio", "Direcció"],
-    ["pressupost", "Pressupost"],
-    ["clipping", "Clipping / Premsa"],
     ["activitats", "Activitats"],
     ["propostes", "Propostes"],
     ["calendari", "Calendari"],
     ["espais", "Espais"],
-    ["inscripcions", "Dades inscripcions"],
+    ["inscripcions", "Inscripcions"],
     ["participacio", "Participació"],
+    ["direccio", "Direcció"],
+    ["pressupost", "Pressupost"],
+    ["clipping", "Clipping / Premsa"],
   ];
 
   if (normalizedRole === "admin") return allItems;
@@ -901,6 +901,39 @@ function getDefaultViewForRole(role) {
 
 function canSeeView(role, view) {
   return getVisibleNavItems(role).some(([id]) => id === view);
+}
+
+const NAV_GROUPS = {
+  dashboard: "Inici",
+  temps: "Inici",
+  activitats: "Programa",
+  propostes: "Programa",
+  calendari: "Programa",
+  espais: "Programa",
+  inscripcions: "Públic",
+  participacio: "Públic",
+  direccio: "Gestió",
+  pressupost: "Gestió",
+  clipping: "Gestió",
+};
+
+function getNavGroup(id) {
+  if (String(id).startsWith("boss_")) return "Informe BOSS";
+  return NAV_GROUPS[id] || "Altres";
+}
+
+function groupNavItems(items) {
+  const groups = [];
+  items.forEach(([id, label]) => {
+    const name = getNavGroup(id);
+    let group = groups.find((entry) => entry.name === name);
+    if (!group) {
+      group = { name, items: [] };
+      groups.push(group);
+    }
+    group.items.push([id, label]);
+  });
+  return groups;
 }
 
 function formatRoleLabel(role) {
@@ -958,9 +991,27 @@ function makeExportFileName(view) {
   return `gestor-cma-${label}-${date}`;
 }
 
-function Shell({ children, view, setView, rows, status, userName, role, onLogout }) {
+function Shell({ children, view, setView, rows, status, userName, role, onLogout, toolbar = null }) {
   const contentRef = useRef(null);
+  const exportMenuRef = useRef(null);
   const [exportingView, setExportingView] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return undefined;
+    function handleClick(event) {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target)) setExportMenuOpen(false);
+    }
+    function handleKey(event) {
+      if (event.key === "Escape") setExportMenuOpen(false);
+    }
+    document.addEventListener("mousedown", handleClick);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleClick);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [exportMenuOpen]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
       return localStorage.getItem("cmaSidebarCollapsed") === "true";
@@ -982,6 +1033,7 @@ function Shell({ children, view, setView, rows, status, userName, role, onLogout
 
     if (!node || exportingView) return;
 
+    setExportMenuOpen(false);
     setExportingView(true);
 
     const fileBase = makeExportFileName(view);
@@ -1041,6 +1093,17 @@ function Shell({ children, view, setView, rows, status, userName, role, onLogout
   }
 
   const navItems = getVisibleNavItems(role);
+  const navGroups = groupNavItems(navItems);
+  const currentItem = navItems.find(([id]) => id === view);
+  const currentLabel = currentItem ? currentItem[1] : getViewExportLabel(view);
+  const currentGroup = getNavGroup(view);
+  const initials = String(userName || "?")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0] || "")
+    .join("")
+    .toUpperCase() || "?";
 
   return (
     <main className={`app ${sidebarCollapsed ? "sidebarCollapsed" : ""}`}>
@@ -1059,44 +1122,75 @@ function Shell({ children, view, setView, rows, status, userName, role, onLogout
         </div>
 
         <nav className="sidebarNav" aria-label="Navegació principal">
-          {navItems.map(([id, label]) => (
-            <button
-              key={id}
-              onClick={() => setView(id)}
-              className={view === id ? "active" : ""}
-              title={label}
-              aria-label={label}
-            >
-              <span className="navIcon" aria-hidden="true">{getNavInitial(label)}</span>
-              <span className="navLabel">{label}</span>
-            </button>
+          {navGroups.map((group) => (
+            <div className="navGroup" key={group.name}>
+              <p className="navGroupTitle">{group.name}</p>
+              {group.items.map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setView(id)}
+                  className={view === id ? "active" : ""}
+                  aria-current={view === id ? "page" : undefined}
+                  title={label}
+                  aria-label={label}
+                >
+                  <span className="navIcon" aria-hidden="true">{getNavInitial(label)}</span>
+                  <span className="navLabel">{label}</span>
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
 
-        <div className="sideMeta">
-          <p>{status}</p>
-          <strong>{rows.length}</strong>
-          <span>registres carregats</span>
-          <div className="userBox">
-            <b>{userName}</b>
-            <small>{formatRoleLabel(role)}</small>
-            <button onClick={onLogout}>Canviar usuari</button>
+        <div className="sideFooter">
+          <div className="sideStatus" title={status}>
+            <span className="sideStatusDot" aria-hidden="true" />
+            <span className="sideStatusText">{rows.length.toLocaleString("ca-ES")} registres</span>
+          </div>
+          <div className="sideUser">
+            <span className="sideAvatar" aria-hidden="true">{initials}</span>
+            <span className="sideUserText">
+              <b>{userName}</b>
+              <small>{formatRoleLabel(role)}</small>
+            </span>
+            <button type="button" className="sideLogout" onClick={onLogout} title="Canviar usuari" aria-label="Canviar usuari">
+              ⇄
+            </button>
           </div>
         </div>
       </aside>
 
       <section ref={contentRef} className="content contentExportArea">
-        <div className="globalExportControls noExport" aria-label="Exportar vista actual">
-          <span>Exportar vista</span>
-          <button type="button" disabled={exportingView} onClick={() => exportCurrentView("png")}>
-            {exportingView ? "Exportant..." : "PNG"}
-          </button>
-          <button type="button" disabled={exportingView} onClick={() => exportCurrentView("jpg")}>
-            JPG
-          </button>
-          <button type="button" disabled={exportingView} onClick={() => exportCurrentView("pdf")}>
-            PDF
-          </button>
+        <div className="appBar noExport">
+          <div className="appBarCrumb">
+            <span>{currentGroup}</span>
+            <span aria-hidden="true">›</span>
+            <strong>{currentLabel}</strong>
+          </div>
+          <div className="appBarActions">
+            {toolbar}
+            <div className="exportMenu" ref={exportMenuRef}>
+              <button
+                type="button"
+                className="exportMenuButton"
+                disabled={exportingView}
+                aria-haspopup="menu"
+                aria-expanded={exportMenuOpen}
+                onClick={() => setExportMenuOpen((open) => !open)}
+              >
+                {exportingView ? "Exportant…" : "Exportar"}
+                <span aria-hidden="true">▾</span>
+              </button>
+              {exportMenuOpen && (
+                <div className="exportMenuList" role="menu">
+                  <button type="button" role="menuitem" onClick={() => exportCurrentView("png")}>Imatge PNG</button>
+                  <button type="button" role="menuitem" onClick={() => exportCurrentView("jpg")}>Imatge JPG</button>
+                  <button type="button" role="menuitem" onClick={() => exportCurrentView("pdf")}>Document PDF</button>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
         {children}
       </section>
@@ -3817,17 +3911,6 @@ function DashboardView({ rows, inscripcions = [] }) {
         <div className="dashboardTopControls">
           <div className="todayPill">Avui · {todayLabel}</div>
           <div className="dateRangePill">📅 {dateLabel}</div>
-          <div className="exportButtons">
-            <button type="button" disabled={exporting} onClick={() => exportDashboard("png")}>
-              {exporting ? "Exportant..." : "PNG"}
-            </button>
-            <button type="button" disabled={exporting} onClick={() => exportDashboard("jpg")}>
-              JPG
-            </button>
-            <button type="button" disabled={exporting} onClick={() => exportDashboard("pdf")}>
-              PDF
-            </button>
-          </div>
         </div>
       </Top>
 
@@ -7510,44 +7593,29 @@ function getScopeLabel(dataScope) {
 function DataScopeControl({ dataScope, setDataScope, rows }) {
   const published = rows.filter((row) => row.importar).length;
   const unpublished = rows.length - published;
+  const options = [
+    ["published", "Publicades", published],
+    ["unpublished", "No publicades", unpublished],
+    ["all", "Totes", rows.length],
+  ];
 
   return (
-    <div className="dataScopeControl">
-      <div>
-        <span>Mode dades</span>
-        <strong>{getScopeLabel(dataScope)}</strong>
-      </div>
-
-      <div className="dataScopeButtons">
+    <div className="dataScopeCompact" role="group" aria-label="Mode de dades">
+      {options.map(([id, label, count]) => (
         <button
+          key={id}
           type="button"
-          className={dataScope === "published" ? "active" : ""}
-          onClick={() => setDataScope("published")}
+          className={dataScope === id ? "active" : ""}
+          aria-pressed={dataScope === id}
+          onClick={() => setDataScope(id)}
         >
-          Publicades · {published}
+          {label}
+          <span>{count.toLocaleString("ca-ES")}</span>
         </button>
-        <button
-          type="button"
-          className={dataScope === "unpublished" ? "active" : ""}
-          onClick={() => setDataScope("unpublished")}
-        >
-          No publicades · {unpublished}
-        </button>
-        <button
-          type="button"
-          className={dataScope === "all" ? "active" : ""}
-          onClick={() => setDataScope("all")}
-        >
-          Totes · {rows.length}
-        </button>
-      </div>
+      ))}
     </div>
   );
 }
-
-
-
-
 
 
 function dateDiffDays(start, end) {
@@ -9645,13 +9713,15 @@ function App() {
         userName={userName}
         role={role}
         onLogout={() => setAuthenticated(false)}
+        toolbar={
+          (role === "direccio" || role === "admin") ? (
+            <DataScopeControl dataScope={dataScope} setDataScope={setDataScope} rows={rows} />
+          ) : null
+        }
       >
         {error && <div className="notice">⚠ {error}</div>}
         {!canSeeView(role, view) && (
           <div className="notice">Aquest perfil no té accés a aquesta vista. Selecciona una pestanya disponible al menú lateral.</div>
-        )}
-        {(role === "direccio" || role === "admin") && (
-          <DataScopeControl dataScope={dataScope} setDataScope={setDataScope} rows={rows} />
         )}
         {role === "data_informe_boss" && view.startsWith("boss_") && (
           <BossDataView
@@ -15497,6 +15567,366 @@ body, button, input, select, textarea { font-family: Montserrat, Arial, sans-ser
 .dashboardAuditTable td:first-child {
   font-weight: 900;
   white-space: nowrap;
+}
+
+
+/* ===== Fase 1 · Estructura: menú agrupat, barra superior i peu compacte ===== */
+.app .sidebar {
+  background: #fff !important;
+  border-right: 1px solid #ebe8e3 !important;
+  gap: 14px !important;
+}
+
+.app .sidebarNav {
+  padding-top: 0 !important;
+}
+
+.navGroup + .navGroup {
+  margin-top: 14px;
+}
+
+.navGroupTitle {
+  margin: 0 0 6px;
+  padding: 0 12px;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: #9a968f;
+}
+
+.app .sidebar .sidebarNav button {
+  min-height: 40px !important;
+  margin-bottom: 2px !important;
+  padding: 6px 10px !important;
+  border-radius: 12px !important;
+  grid-template-columns: 28px minmax(0, 1fr) !important;
+  gap: 10px !important;
+  font-size: 14px;
+  font-weight: 700;
+  color: #2b2a28;
+  background: transparent;
+}
+
+.app .sidebar .sidebarNav button:hover {
+  background: #f3f2ef !important;
+  color: #111 !important;
+}
+
+.app .sidebar .sidebarNav button.active {
+  background: #111 !important;
+  color: #fff !important;
+  box-shadow: 0 8px 20px rgba(17,17,17,.14);
+}
+
+.app .sidebar .sidebarNav .navIcon {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  font-size: 11px;
+  background: #f1f0ed;
+  color: #111;
+}
+
+.app .sidebar .sidebarNav button:hover .navIcon {
+  background: #e7e5e0;
+  color: #111;
+}
+
+.app .sidebar .sidebarNav button.active .navIcon {
+  background: rgba(255,255,255,.16) !important;
+  color: #fff !important;
+}
+
+.sideFooter {
+  flex: 0 0 auto;
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid #ebe8e3;
+}
+
+.sideStatus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #77736c;
+  cursor: help;
+}
+
+.sideStatusDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #3fb46a;
+  box-shadow: 0 0 0 3px rgba(63,180,106,.16);
+  flex-shrink: 0;
+}
+
+.sideUser {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 14px;
+  background: #f5f4f1;
+}
+
+.sideAvatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: #111;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.sideUserText {
+  display: grid;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.sideUserText b {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sideUserText small {
+  font-size: 11.5px;
+  color: #77736c;
+  font-weight: 700;
+}
+
+.sideLogout {
+  width: 34px;
+  height: 34px;
+  border: 1px solid #e3e0da;
+  background: #fff;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.sideLogout:hover {
+  background: #111;
+  color: #fff;
+  border-color: #111;
+}
+
+/* Menú plegat */
+.app.sidebarCollapsed .navGroupTitle {
+  height: 1px;
+  margin: 8px 10px 10px;
+  padding: 0;
+  overflow: hidden;
+  font-size: 0;
+  background: #ebe8e3;
+}
+
+.app.sidebarCollapsed .navGroup + .navGroup {
+  margin-top: 0;
+}
+
+.app.sidebarCollapsed .sidebar .sidebarNav button {
+  grid-template-columns: 1fr !important;
+  justify-items: center;
+  padding: 6px !important;
+}
+
+.app.sidebarCollapsed .sideStatusText,
+.app.sidebarCollapsed .sideUserText,
+.app.sidebarCollapsed .sideAvatar {
+  display: none;
+}
+
+.app.sidebarCollapsed .sideStatus {
+  justify-content: center;
+  padding: 0;
+}
+
+.app.sidebarCollapsed .sideUser {
+  grid-template-columns: 1fr;
+  justify-items: center;
+  padding: 6px;
+}
+
+/* Barra superior: ruta + mode de dades + exportar */
+.appBar {
+  position: sticky;
+  top: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: -36px -36px 26px;
+  padding: 12px 36px;
+  background: rgba(247,247,245,.86);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(17,17,17,.07);
+}
+
+.appBarCrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  color: #8a867f;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.appBarCrumb strong {
+  color: #111;
+  font-weight: 850;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.appBarActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.dataScopeCompact {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  background: #ecebe7;
+  border-radius: 12px;
+}
+
+.dataScopeCompact button {
+  border: 0;
+  background: transparent;
+  border-radius: 9px;
+  padding: 7px 11px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #5d5a55;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.dataScopeCompact button span {
+  font-size: 11px;
+  font-weight: 800;
+  color: #9a968f;
+}
+
+.dataScopeCompact button:hover {
+  color: #111;
+}
+
+.dataScopeCompact button.active {
+  background: #fff;
+  color: #111;
+  box-shadow: 0 1px 3px rgba(17,17,17,.12);
+}
+
+.dataScopeCompact button.active span {
+  color: #111;
+}
+
+.exportMenu {
+  position: relative;
+}
+
+.exportMenuButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: #111;
+  color: #fff;
+  border-radius: 12px;
+  padding: 9px 14px;
+  font-size: 12.5px;
+  font-weight: 850;
+  cursor: pointer;
+}
+
+.exportMenuButton:hover {
+  background: #2b2b2b;
+}
+
+.exportMenuButton:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.exportMenuList {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  min-width: 170px;
+  display: grid;
+  padding: 6px;
+  background: #fff;
+  border: 1px solid #ebe8e3;
+  border-radius: 14px;
+  box-shadow: 0 18px 40px rgba(17,17,17,.14);
+}
+
+.exportMenuList button {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 9px 10px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.exportMenuList button:hover {
+  background: #f3f2ef;
+}
+
+@media (max-width: 1000px) {
+  .appBar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .appBarActions {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 900px) {
+  .appBar {
+    margin: -22px -22px 20px;
+    padding: 10px 22px;
+  }
+  .navGroupTitle,
+  .sideStatusText,
+  .sideUserText,
+  .sideAvatar {
+    display: none;
+  }
+  .sideUser {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
 }
 
 `;
