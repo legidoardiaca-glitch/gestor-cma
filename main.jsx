@@ -9638,6 +9638,19 @@ function ParticipacioView({ rows, oficial }) {
   const [districtFilter, setDistrictFilter] = useState("all");
   const [managerFilter, setManagerFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [fonts, setFonts] = useState({ presencial: true, casa: true, formulari: true });
+  const toggleFont = (key) =>
+    setFonts((current) => {
+      const next = { ...current, [key]: !current[key] };
+      return next.presencial || next.casa || next.formulari ? next : current;
+    });
+  const formulariPerProposta = useMemo(() => {
+    const map = new Map();
+    (oficial?.data?.propostes || []).forEach((row) => {
+      if (row.id && row.formulariTotal > 0) map.set(String(row.id), row.formulariTotal);
+    });
+    return map;
+  }, [oficial]);
 
   const filterOptions = useMemo(() => ({
     modalitats: Array.from(new Set(rows.map((row) => row.modalitatKey).filter(Boolean))).sort((a, b) => a.localeCompare(b, "ca")),
@@ -9690,6 +9703,36 @@ function ParticipacioView({ rows, oficial }) {
     return filteredRows.filter((row) => row.teInscripcions);
   }, [filteredRows]);
 
+  // Suma de les fonts escollides: NOMBRE DE VISITANTS, DES DE CASA i FORMULARI · TOTAL (per proposta).
+  // El formulari és per proposta: s'assigna al primer passi de la proposta dins dels filtres.
+  const metricRows = useMemo(() => {
+    const formAssigned = new Set();
+    const sorted = [...filteredRows].sort((a, b) => String(a.dataInici || "9999").localeCompare(String(b.dataInici || "9999")));
+    const formByRow = new Map();
+
+    sorted.forEach((row) => {
+      const proposalId = String(row.id || "");
+      if (!proposalId || formAssigned.has(proposalId) || !formulariPerProposta.has(proposalId)) return;
+      formAssigned.add(proposalId);
+      formByRow.set(row, formulariPerProposta.get(proposalId));
+    });
+
+    return filteredRows.map((row) => {
+      const presencial = row.visitants || 0;
+      const casa = row.desDeCasa || 0;
+      const formulari = formByRow.get(row) || 0;
+      const value = (fonts.presencial ? presencial : 0) + (fonts.casa ? casa : 0) + (fonts.formulari ? formulari : 0);
+      return { ...row, visitantsPresencials: presencial, formulari, visitants: value };
+    });
+  }, [filteredRows, fonts, formulariPerProposta]);
+
+  const metricLabel = (() => {
+    const active = [fonts.presencial && "presencial", fonts.casa && "des de casa", fonts.formulari && "formularis"].filter(Boolean);
+    if (active.length === 3) return "Participants";
+    if (active.length === 1) return active[0] === "presencial" ? "Visitants presencials" : active[0] === "des de casa" ? "Des de casa" : "Formularis";
+    return `Participants (${active.join(" + ")})`;
+  })();
+
   const totals = useMemo(() => {
     const occupancyRows = inscriptionRows.filter((row) => row.hasAforamentData && row.hasVisitantsData);
     const absentismeRows = inscriptionRows.filter((row) => row.hasInscritsData && row.hasVisitantsData);
@@ -9699,7 +9742,10 @@ function ParticipacioView({ rows, oficial }) {
     const absents = Math.max(inscritsAmbVisitants - visitantsAmbInscrits, 0);
     const aforamentAmbDades = sumParticipation(occupancyRows, "aforament");
     const visitantsAmbAforament = sumParticipation(occupancyRows, "visitants");
-    const visitantsTotals = sumParticipation(filteredRows, "visitants");
+    const visitantsTotals = sumParticipation(metricRows, "visitants");
+    const presencialsTotals = sumParticipation(filteredRows, "visitants");
+    const desDeCasaTotals = sumParticipation(filteredRows, "desDeCasa");
+    const formulariTotals = sumParticipation(metricRows, "formulari");
     const activitatsAmbDades = filteredRows.filter((row) => row.inscrits || row.visitants || row.aforament).length;
     const activitatsAmbInscripcio = inscriptionRows.length;
     const activitatsAmbOcupacio = occupancyRows.length;
@@ -9713,6 +9759,9 @@ function ParticipacioView({ rows, oficial }) {
       aforamentAmbDades,
       visitantsAmbAforament,
       visitantsTotals,
+      presencialsTotals,
+      desDeCasaTotals,
+      formulariTotals,
       activitats: filteredRows.length,
       activitatsAmbDades,
       activitatsAmbInscripcio,
@@ -9721,22 +9770,23 @@ function ParticipacioView({ rows, oficial }) {
       ocupacioRate: aforamentAmbDades > 0 ? (visitantsAmbAforament / aforamentAmbDades) * 100 : 0,
       absentismeRate: inscritsAmbVisitants > 0 ? (absents / inscritsAmbVisitants) * 100 : 0,
     };
-  }, [filteredRows, inscriptionRows]);
+  }, [filteredRows, inscriptionRows, metricRows]);
 
-  const byModalitat = useMemo(() => aggregateParticipationBy(filteredRows, (row) => row.modalitatKey || row.modalitat, 8), [filteredRows]);
-  const byDistrict = useMemo(() => aggregateParticipationBy(filteredRows, (row) => row.districte, 10), [filteredRows]);
-  const byCategory = useMemo(() => aggregateParticipationBy(filteredRows, (row) => row.categoria, 10), [filteredRows]);
+  const byModalitat = useMemo(() => aggregateParticipationBy(metricRows, (row) => row.modalitatKey || row.modalitat, 8), [metricRows]);
+  const byDistrict = useMemo(() => aggregateParticipationBy(metricRows, (row) => row.districte, 10), [metricRows]);
+  const byCategory = useMemo(() => aggregateParticipationBy(metricRows, (row) => row.categoria, 10), [metricRows]);
 
   const byMonth = useMemo(() => {
-    return aggregateParticipationBy(filteredRows, (row) => getMonthKey(row.dataInici), 24)
+    return aggregateParticipationBy(metricRows, (row) => getMonthKey(row.dataInici), 24)
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [filteredRows]);
+  }, [metricRows]);
 
   const topVisitants = useMemo(() => {
-    return [...filteredRows]
+    return [...metricRows]
+      .filter((row) => row.visitants > 0)
       .sort((a, b) => (b.visitants || 0) - (a.visitants || 0))
       .slice(0, 12);
-  }, [filteredRows]);
+  }, [metricRows]);
 
   const topOcupacio = useMemo(() => {
     return [...inscriptionRows]
@@ -9778,6 +9828,26 @@ function ParticipacioView({ rows, oficial }) {
             <span>Data final</span>
             <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
           </label>
+        </div>
+
+        <div className="participacioTipus" role="group" aria-label="Fonts de participació a sumar">
+          <span>Sumar</span>
+          {[
+            ["presencial", "Visitants presencials"],
+            ["casa", "Des de casa"],
+            ["formulari", "Formularis"],
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={fonts[id] ? "active" : ""}
+              aria-pressed={fonts[id]}
+              onClick={() => toggleFont(id)}
+            >
+              <i aria-hidden="true">{fonts[id] ? "✓" : "+"}</i>
+              {label}
+            </button>
+          ))}
         </div>
 
         <div className="participacioFiltersBottom">
@@ -9829,7 +9899,7 @@ function ParticipacioView({ rows, oficial }) {
 
       <div className="participacioKpis">
         <StatCard label="Inscrits totals" value={formatParticipationNumber(totals.inscrits)} hint="Només PRÒPIES / EINA NOVA" />
-        <StatCard label="Visitants per passi" value={formatParticipationNumber(totals.visitantsTotals)} hint="Només pestanya INSCRIPCIONS · la xifra oficial és a dalt" />
+        <StatCard label={metricLabel} value={formatParticipationNumber(totals.visitantsTotals)} hint={`${formatParticipationNumber(totals.presencialsTotals)} presencials · ${formatParticipationNumber(totals.desDeCasaTotals)} des de casa · ${formatParticipationNumber(totals.formulariTotals)} formularis`} />
         <StatCard label="Ocupació" value={formatParticipationPercent(totals.ocupacioRate)} hint="Visitants / aforament, només activitats amb dades completes" />
         <StatCard label="Absentisme" value={formatParticipationPercent(totals.absentismeRate)} hint="Absents / inscrits, només activitats amb inscrits i visitants" />
         <StatCard label="Activitats amb inscripció" value={formatParticipationNumber(totals.activitatsAmbInscripcio)} hint="Check a PRÒPIES o EINA NOVA" />
@@ -9837,7 +9907,7 @@ function ParticipacioView({ rows, oficial }) {
       </div>
 
       <div className="participacioCharts">
-        <ChartCard title="Inscrits vs visitants per modalitat" icon="◩" totalLabel={`${formatParticipationNumber(totals.visitantsTotals)} visitants`}>
+        <ChartCard title="Inscrits vs visitants per modalitat" icon="◩" totalLabel={`${formatParticipationNumber(totals.visitantsTotals)} ${metricLabel.toLowerCase()}`}>
           <div className="participacioChartBody">
             <ResponsiveContainer width="100%" height={320}>
               <BarChart data={byModalitat} margin={{ top: 18, right: 20, bottom: 18, left: 0 }}>
@@ -9847,7 +9917,7 @@ function ParticipacioView({ rows, oficial }) {
                 <Tooltip formatter={formatTooltipNumber} />
                 <Legend {...CHART_LEGEND_PROPS} />
                 <Bar dataKey="inscrits" name="Inscrits" fill="#5AA9E6" radius={[8, 8, 0, 0]} />
-                <Bar dataKey="visitants" name="Visitants" fill="#FFE45E" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="visitants" name={metricLabel} fill="#FFE45E" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -9861,7 +9931,7 @@ function ParticipacioView({ rows, oficial }) {
                 <XAxis type="number" tickLine={false} axisLine={false} tickFormatter={formatAxisNumber} />
                 <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={150} interval={0} tick={{ fontSize: 12 }} tickFormatter={formatCategoryTick} />
                 <Tooltip formatter={formatTooltipNumber} />
-                <Bar dataKey="visitants" name="Visitants" fill="#FF6392" radius={[0, 8, 8, 0]} />
+                <Bar dataKey="visitants" name={metricLabel} fill="#FF6392" radius={[0, 8, 8, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -9877,7 +9947,7 @@ function ParticipacioView({ rows, oficial }) {
                 <Tooltip formatter={formatTooltipNumber} />
                 <Legend {...CHART_LEGEND_PROPS} />
                 <Bar dataKey="inscrits" name="Inscrits" fill="#7FC8F8" radius={[8, 8, 0, 0]} />
-                <Bar dataKey="visitants" name="Visitants" fill="#B9FBC0" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="visitants" name={metricLabel} fill="#B9FBC0" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -9891,7 +9961,7 @@ function ParticipacioView({ rows, oficial }) {
                 <XAxis type="number" tickLine={false} axisLine={false} tickFormatter={formatAxisNumber} />
                 <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={150} interval={0} tick={{ fontSize: 12 }} tickFormatter={formatCategoryTick} />
                 <Tooltip formatter={formatTooltipNumber} />
-                <Bar dataKey="visitants" name="Visitants" fill="#CDB4DB" radius={[0, 8, 8, 0]} />
+                <Bar dataKey="visitants" name={metricLabel} fill="#CDB4DB" radius={[0, 8, 8, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -9901,7 +9971,7 @@ function ParticipacioView({ rows, oficial }) {
       <div className="participacioColumns">
         <div className="panel participacioPanel">
           <div className="sectionTitle">
-            <h3>Activitats amb més visitants</h3>
+            <h3>Activitats amb més {metricLabel.toLowerCase()}</h3>
             <span>Top 12</span>
           </div>
           <div className="participacioRanking">
@@ -16991,6 +17061,55 @@ body, button, input, select, textarea { font-family: Montserrat, Arial, sans-ser
 @media (max-width: 1100px) {
   .participacioOficialKpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .participacioOficialGrid { grid-template-columns: 1fr; }
+}
+
+
+.participacioTipus {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 4px;
+  width: fit-content;
+  max-width: 100%;
+  background: #ecebe7;
+  border-radius: 13px;
+}
+
+.participacioTipus > span {
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: #77736c;
+  padding: 0 8px;
+}
+
+.participacioTipus button {
+  border: 0;
+  background: transparent;
+  border-radius: 10px;
+  padding: 8px 13px;
+  font-size: 13px;
+  font-weight: 850;
+  color: #5d5a55;
+  cursor: pointer;
+}
+
+.participacioTipus button:hover {
+  color: #111;
+}
+
+.participacioTipus button i {
+  font-style: normal;
+  margin-right: 6px;
+  font-weight: 950;
+}
+
+.participacioTipus button.active {
+  background: #fff;
+  color: #111;
+  box-shadow: 0 1px 4px rgba(17,17,17,.12);
 }
 
 `;
