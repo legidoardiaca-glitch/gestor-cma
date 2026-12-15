@@ -31,6 +31,11 @@ const PARTICIPACIO_CSV_URL =
 
 const PARTICIPACIO_API_URL = "/api/participacio";
 
+const NOU_FULL_PUB_BASE =
+  "https://docs.google.com/spreadsheets/d/e/2PACX-1vRWPBpxuBECSh1kLS1Vm-gdmOQhWw6_aBUUsjrX3wMZlaL17IsIkhFrSa8ovmbMR-uFL07SeX5ClGOM/pub";
+const PARTICIPACIO_RESUM_CSV_URL = `${NOU_FULL_PUB_BASE}?gid=1556947269&single=true&output=csv`;
+const PARTICIPACIO_PROPOSTA_CSV_URL = `${NOU_FULL_PUB_BASE}?gid=19840348&single=true&output=csv`;
+
 const CLIPPING_SUPABASE_URL = import.meta.env.VITE_CLIPPING_SUPABASE_URL || "";
 const CLIPPING_SUPABASE_KEY = import.meta.env.VITE_CLIPPING_SUPABASE_KEY || "";
 const CLIPPING_APP_URL = import.meta.env.VITE_CLIPPING_APP_URL || "";
@@ -181,6 +186,24 @@ function detectCsvDelimiter(text) {
 }
 
 function parseCsv(text) {
+  const rows = parseCsvMatrix(text);
+
+  if (!rows.length) return [];
+
+  const headers = rows[0].map(normalizeCsvHeader);
+
+  return rows.slice(1).map((values, rowIndex) => {
+    const obj = { _row: rowIndex + 2 };
+
+    headers.forEach((header, index) => {
+      obj[header] = values[index] || "";
+    });
+
+    return obj;
+  });
+}
+
+function parseCsvMatrix(text) {
   const delimiter = detectCsvDelimiter(text);
   const rows = [];
   let row = [];
@@ -217,19 +240,7 @@ function parseCsv(text) {
     rows.push(row);
   }
 
-  if (!rows.length) return [];
-
-  const headers = rows[0].map(normalizeCsvHeader);
-
-  return rows.slice(1).map((values, rowIndex) => {
-    const obj = { _row: rowIndex + 2 };
-
-    headers.forEach((header, index) => {
-      obj[header] = values[index] || "";
-    });
-
-    return obj;
-  });
+  return rows;
 }
 
 function normalizeCsvHeader(header) {
@@ -329,6 +340,147 @@ async function loadParticipacioFromCsv() {
   }
 
   throw lastError || new Error("No s'ha pogut carregar participació");
+}
+
+function parseSheetNumber(value) {
+  const text = String(value ?? "").trim().replace(/\s/g, "");
+  if (!text) return 0;
+  const clean = text.replace(/\./g, "").replace(",", ".").replace(/[^\d.-]/g, "");
+  const number = Number(clean);
+  return Number.isFinite(number) ? number : 0;
+}
+
+function parseParticipacioResum(matrix) {
+  const result = {
+    total: 0,
+    propostesAmbDades: 0,
+    propostesSenseDades: 0,
+    propostesTotal: 0,
+    propostesPendents: 0,
+    origen: [],
+    formats: [],
+    inscritsTitle: "",
+    inscrits: {},
+    revisar: [],
+    nota: "",
+  };
+
+  const cell = (row, index) => String((row && row[index]) ?? "").trim();
+  let section = "";
+  let tableName = "";
+
+  matrix.forEach((row) => {
+    const a = cell(row, 0);
+    const b = cell(row, 1);
+    const c = cell(row, 2);
+    const upper = a.toUpperCase();
+
+    if (!a && !b) {
+      tableName = "";
+      return;
+    }
+
+    if (upper.startsWith("XIFRES GENERALS")) { section = "general"; return; }
+    if (upper.startsWith("SEGONS L'ORIGEN")) { section = "origen"; return; }
+    if (upper.startsWith("PER FORMAT")) { section = "format"; return; }
+    if (upper.startsWith("INSCRITS A LA WEB")) { section = "inscrits"; result.inscritsTitle = a; return; }
+    if (upper.startsWith("A REVISAR")) { section = "revisar"; return; }
+    if (upper.startsWith("SENSE LES INSCRIPCIONS")) { result.nota = a; return; }
+
+    if (section === "general") {
+      if (upper.startsWith("PARTICIPACIÓ TOTAL")) result.total = parseSheetNumber(b);
+      else if (upper.startsWith("PROPOSTES AMB DADES")) {
+        result.propostesAmbDades = parseSheetNumber(b);
+        const match = c.match(/de\s+([\d.]+)\s+propostes/i);
+        if (match) result.propostesTotal = parseSheetNumber(match[1]);
+      } else if (upper.startsWith("PROPOSTES SENSE DADES")) result.propostesSenseDades = parseSheetNumber(b);
+      else if (upper.startsWith("PROPOSTES PENDENTS")) result.propostesPendents = parseSheetNumber(b);
+      return;
+    }
+
+    if (section === "origen") {
+      if (upper === "TOTAL") return;
+      result.origen.push({ name: a, value: parseSheetNumber(b), note: c });
+      return;
+    }
+
+    if (section === "format") {
+      if (upper.startsWith("SUMA DELS FORMATS")) return;
+      result.formats.push({ name: a, value: parseSheetNumber(b), note: c });
+      return;
+    }
+
+    if (section === "inscrits") {
+      if (!tableName) {
+        tableName = a;
+        result.inscrits[tableName] = { columns: row.slice(1).map((value) => String(value || "").trim()).filter(Boolean), rows: [] };
+        return;
+      }
+      if (upper === "TOTAL") {
+        result.inscrits[tableName].total = row.slice(1).map(parseSheetNumber);
+        return;
+      }
+      result.inscrits[tableName].rows.push({ name: a, values: row.slice(1).map(parseSheetNumber) });
+      return;
+    }
+
+    if (section === "revisar") {
+      if (upper === "ID") return;
+      result.revisar.push({ id: a, inscripcions: parseSheetNumber(b), formulari: parseSheetNumber(c), titol: cell(row, 3) });
+    }
+  });
+
+  if (!result.propostesTotal) result.propostesTotal = result.propostesAmbDades + result.propostesSenseDades;
+  if (!result.total && result.origen.length) {
+    result.total = result.origen.reduce((sum, item) => sum + item.value, 0);
+    result.totalEstimat = true;
+  }
+
+  return result;
+}
+
+function normalizeParticipacioProposta(row) {
+  return {
+    id: String(row.id || "").trim(),
+    titol: String(row.titol || "").trim(),
+    encarregada: String(row.encarregada || "").trim(),
+    passisAmbDades: parseSheetNumber(row.passis_amb_dades),
+    passisSenseDades: parseSheetNumber(row.passis_sense_dades),
+    inscripcionsTotal: parseSheetNumber(row.inscripcions_total),
+    formulariTotal: parseSheetNumber(row.formulari_total),
+    criteri: String(row.criteri_aplicat || row.criteri_automatic || "").trim(),
+    xifra: parseSheetNumber(row.xifra_que_compta),
+  };
+}
+
+const SHEET_LOADING_PATTERN = /cargando|loading|carregant/i;
+
+async function fetchPublishedCsv(url, label, attempts = 4) {
+  let lastText = "";
+
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const separator = url.includes("?") ? "&" : "?";
+    const response = await fetch(`${url}${separator}_=${Date.now()}`, { cache: "no-store" });
+    if (!response.ok) throw new Error(`Error carregant ${label}: ${response.status}`);
+    lastText = await response.text();
+    if (!SHEET_LOADING_PATTERN.test(lastText)) return lastText;
+    await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+  }
+
+  return lastText;
+}
+
+async function loadParticipacioOficial() {
+  const [resumText, propostaText] = await Promise.all([
+    fetchPublishedCsv(PARTICIPACIO_RESUM_CSV_URL, "PARTICIPACIÓ"),
+    fetchPublishedCsv(PARTICIPACIO_PROPOSTA_CSV_URL, "PARTICIPACIÓ PER PROPOSTA"),
+  ]);
+  const resum = parseParticipacioResum(parseCsvMatrix(resumText));
+  const propostes = parseCsv(propostaText)
+    .map(normalizeParticipacioProposta)
+    .filter((row) => row.id || row.titol);
+
+  return { resum, propostes };
 }
 
 function normalizeBool(value) {
@@ -523,6 +675,7 @@ function normalizeRow(row) {
   return {
     _row: row._row || row._rowNumber || "",
     _sheetName: row._sheetName || "API PASSIS",
+    cancelada: normalizeBool(row.cancelada),
     id: String(row.id || ""),
     idIntern: String(row.idIntern || ""),
     idWeb: String(row.idWeb || ""),
@@ -4573,7 +4726,7 @@ function CompactRankList({ title, data, icon = "≡", totalLabel = "" }) {
           <div className="compactRankRow" key={item.name}>
             <div className="compactRankTop">
               <span>{item.name || "Sense dades"}</span>
-              <b>{item.value}</b>
+              <b>{formatCount(item.value)}</b>
             </div>
             <div className="compactRankTrack">
               <i style={{ width: `${(item.value / max) * 100}%`, background: item.color }} />
@@ -9335,7 +9488,147 @@ function aggregateParticipationBy(rows, keyFn, limit = 12) {
     .slice(0, limit);
 }
 
-function ParticipacioView({ rows }) {
+function ParticipacioOficialPanel({ oficial }) {
+  const [showAll, setShowAll] = useState(false);
+
+  if (!oficial || oficial.status === "loading") {
+    return <div className="participacioOficial loading">Carregant les xifres oficials del full de Capitalitat…</div>;
+  }
+
+  if (oficial.status === "error" || !oficial.data) {
+    return (
+      <div className="notice">
+        ⚠ No s'han pogut carregar les xifres oficials del full de Capitalitat ({oficial.error}). Es mostren només les dades per passi.
+      </div>
+    );
+  }
+
+  const { resum, propostes } = oficial.data;
+  const ranking = [...propostes].filter((row) => row.xifra > 0).sort((a, b) => b.xifra - a.xifra);
+  const visibleRanking = showAll ? ranking.slice(0, 50) : ranking.slice(0, 10);
+  const criteriCount = propostes.reduce((acc, row) => {
+    const key = row.criteri || "Sense criteri";
+    acc[key] = (acc[key] || 0) + 1;
+    return acc;
+  }, {});
+  const origenMax = Math.max(...resum.origen.map((item) => item.value), 1);
+  const formatsMax = Math.max(...resum.formats.map((item) => item.value), 1);
+  const coverage = resum.propostesTotal ? Math.round((resum.propostesAmbDades / resum.propostesTotal) * 100) : 0;
+
+  return (
+    <section className="participacioOficial" aria-label="Xifres oficials de participació">
+      <div className="participacioOficialHead">
+        <div>
+          <p className="eyebrow">Full de Capitalitat · pestanya PARTICIPACIÓ</p>
+          <h2>Xifres oficials de participació</h2>
+          <p>Una sola font per proposta, sense comptar res dues vegades. Aquestes xifres no depenen dels filtres de més avall.</p>
+        </div>
+      </div>
+
+      <div className="participacioOficialKpis">
+        <div className="oficialKpi main">
+          <span>Participació total</span>
+          <strong>{formatCount(resum.total)}</strong>
+          <small>persones</small>
+        </div>
+        <div className="oficialKpi">
+          <span>Propostes amb dades</span>
+          <strong>{formatCount(resum.propostesAmbDades)}<em> / {formatCount(resum.propostesTotal)}</em></strong>
+          <small>{coverage}% de les propostes</small>
+        </div>
+        <div className="oficialKpi">
+          <span>Propostes sense dades</span>
+          <strong>{formatCount(resum.propostesSenseDades)}</strong>
+          <small>participació = 0</small>
+        </div>
+        <div className={`oficialKpi ${resum.propostesPendents > 0 ? "warn" : ""}`}>
+          <span>Pendents de revisar</span>
+          <strong>{formatCount(resum.propostesPendents)}</strong>
+          <small>inscripcions i formulari no quadren</small>
+        </div>
+      </div>
+
+      <div className="participacioOficialGrid">
+        <div className="oficialCard">
+          <h3>Segons l'origen de la dada</h3>
+          <div className="oficialBars">
+            {resum.origen.map((item) => (
+              <div className="oficialBar" key={item.name} title={item.note}>
+                <div><span>{item.name}</span><b>{formatCount(item.value)}</b></div>
+                <i><em style={{ width: `${(item.value / origenMax) * 100}%` }} /></i>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="oficialCard">
+          <h3>Per format <small>segons els formularis</small></h3>
+          <div className="oficialBars">
+            {resum.formats.map((item) => (
+              <div className="oficialBar alt" key={item.name} title={item.note}>
+                <div><span>{item.name}</span><b>{formatCount(item.value)}</b></div>
+                <i><em style={{ width: `${(item.value / formatsMax) * 100}%` }} /></i>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="oficialCard">
+        <div className="oficialRankingHead">
+          <h3>Propostes amb més participació <small>xifra que compta</small></h3>
+          <div className="oficialCriteris">
+            {Object.entries(criteriCount).map(([name, count]) => (
+              <span key={name}>{name} · {formatCount(count)}</span>
+            ))}
+          </div>
+        </div>
+        <div className="oficialRanking">
+          {visibleRanking.map((row, index) => (
+            <div className="oficialRankingRow" key={`${row.id}-${index}`}>
+              <b>{index + 1}</b>
+              <div>
+                <strong>{row.titol || "Sense títol"}</strong>
+                <span>{row.id} · {row.encarregada || "Sense encarregada"}</span>
+              </div>
+              <em className={`criteri ${row.criteri === "Formulari" ? "form" : "insc"}`}>{row.criteri}</em>
+              <strong className="oficialRankingValue">{formatCount(row.xifra)}</strong>
+            </div>
+          ))}
+        </div>
+        {ranking.length > 10 && (
+          <button type="button" className="oficialMore" onClick={() => setShowAll((value) => !value)}>
+            {showAll ? "Mostrar només el top 10" : `Veure més (${Math.min(ranking.length, 50)} de ${formatCount(ranking.length)})`}
+          </button>
+        )}
+      </div>
+
+      {resum.revisar.length > 0 && (
+        <div className="ocupacioReview">
+          <div className="ocupacioReviewHead">
+            <strong>⚠ {resum.revisar.length} {resum.revisar.length === 1 ? "proposta" : "propostes"} a revisar</strong>
+            <span>Les inscripcions i el formulari no quadren. Cal triar la xifra a la columna DECISIÓ del full.</span>
+          </div>
+          <ul>
+            {resum.revisar.map((row) => (
+              <li key={row.id}>
+                <span>{row.id}</span>
+                <b>{row.titol}</b>
+                <em>Inscripcions {formatCount(row.inscripcions)} · Formulari {formatCount(row.formulari)}</em>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="participacioOficialDivider">
+        <span>Detall per passi · pestanya INSCRIPCIONS</span>
+      </div>
+    </section>
+  );
+}
+
+function ParticipacioView({ rows, oficial }) {
   const initialRange = getDateRange(rows.map((row) => ({ dataInici: row.dataInici })));
   const [query, setQuery] = useState("");
   const [startDate, setStartDate] = useState(initialRange.start && initialRange.start !== "—" ? initialRange.start : "");
@@ -9466,6 +9759,8 @@ function ParticipacioView({ rows }) {
       >
         <div className="todayPill">{formatParticipationNumber(rows.length)} files carregades</div>
       </Top>
+
+      <ParticipacioOficialPanel oficial={oficial} />
 
       <div className="participacioFilters">
         <div className="participacioFiltersTop">
@@ -9733,6 +10028,7 @@ function App() {
   const [dataScope, setDataScope] = useState("published");
   const [inscripcions, setInscripcions] = useState([]);
   const [participacio, setParticipacio] = useState([]);
+  const [participacioOficial, setParticipacioOficial] = useState({ status: "loading", data: null, error: "" });
   const [apiSpaces, setApiSpaces] = useState([]);
   const [selectedActivityId, setSelectedActivityId] = useState("");
   const [view, setView] = useState("dashboard");
@@ -9752,7 +10048,7 @@ function App() {
       }),
     ])
       .then(([jsonRows, inscripcionsRowsRaw, participacioRowsRaw]) => {
-        const passis = jsonRows
+        const passisAll = jsonRows
           .filter((row) => row.id || row.id_intern || row.titol_activitat || row.titol_activitat_cat)
           .map((row) =>
             normalizeRow({
@@ -9797,18 +10093,29 @@ function App() {
               accessLecturaFacil: row.accesibilitat_lectura_facil,
               accessMobilitatReduida: row.accesibilitat_accessible_per_persones_amb_mobilitat_reduida,
               accessDetalls: row.accessibilitat_detalls,
+              cancelada: row.activitat_cancelada || row.activitat_cancellada || row.cancelada,
             })
           );
 
+        const cancelledRows = passisAll.filter((row) => row.cancelada);
+        const cancelledIds = new Set(
+          cancelledRows.flatMap((row) => [row.idIntern, row.idWeb]).filter(Boolean)
+        );
+        const passis = passisAll.filter((row) => !row.cancelada);
+        const isCancelledRef = (row) =>
+          (row.idIntern && cancelledIds.has(row.idIntern)) || (row.idWeb && cancelledIds.has(row.idWeb));
+
         const inscripcionsNormalitzades = inscripcionsRowsRaw
           .filter((row) => row.id || row.id_intern || row.id_web || row.nom || row.cognom)
-          .map(normalizeInscripcio);
+          .map(normalizeInscripcio)
+          .filter((row) => !isCancelledRef(row));
 
         const participacioError = participacioRowsRaw?.__participacioError || "";
         const participacioRowsSafe = Array.isArray(participacioRowsRaw) ? participacioRowsRaw : [];
         const participacioNormalitzada = participacioRowsSafe
           .filter((row) => row.id || row.id_intern || row.id_web || row.titol_activitat_cat)
-          .map(normalizeParticipacioRow);
+          .map(normalizeParticipacioRow)
+          .filter((row) => !isCancelledRef(row));
 
         setRows(passis);
         setInscripcions(inscripcionsNormalitzades);
@@ -9819,11 +10126,19 @@ function App() {
           setSelectedActivityId(passis[0]._row || passis[0].idIntern);
         }
 
-        setStatus(`Dades carregades · ${passis.length} activitats · ${inscripcionsNormalitzades.length} inscripcions · ${participacioNormalitzada.length} participació · carregant espais…`);
+        const cancelledLabel = cancelledRows.length ? ` · ${cancelledRows.length} cancel·lades excloses` : "";
+        setStatus(`Dades carregades · ${passis.length} activitats${cancelledLabel} · ${inscripcionsNormalitzades.length} inscripcions · ${participacioNormalitzada.length} participació · carregant espais…`);
         if (participacioError) {
           setError(`Participació no carregada: ${participacioError}`);
         }
         setLoading(false);
+
+        loadParticipacioOficial()
+          .then((data) => setParticipacioOficial({ status: "ready", data, error: "" }))
+          .catch((officialError) => {
+            console.error("No s'han pogut carregar les xifres oficials de participació", officialError);
+            setParticipacioOficial({ status: "error", data: null, error: officialError.message || String(officialError) });
+          });
 
         loadEspaisFromCsv()
           .then((espaisRowsRaw) => {
@@ -9832,10 +10147,10 @@ function App() {
               .map(normalizeSpace);
 
             setApiSpaces(espaisNormalitzats);
-            setStatus(`Dades carregades · ${passis.length} activitats · ${inscripcionsNormalitzades.length} inscripcions · ${participacioNormalitzada.length} participació · ${espaisNormalitzats.length} espais`);
+            setStatus(`Dades carregades · ${passis.length} activitats${cancelledLabel} · ${inscripcionsNormalitzades.length} inscripcions · ${participacioNormalitzada.length} participació · ${espaisNormalitzats.length} espais`);
           })
           .catch(() => {
-            setStatus(`Dades carregades · ${passis.length} activitats · ${inscripcionsNormalitzades.length} inscripcions · ${participacioNormalitzada.length} participació · espais pendents`);
+            setStatus(`Dades carregades · ${passis.length} activitats${cancelledLabel} · ${inscripcionsNormalitzades.length} inscripcions · ${participacioNormalitzada.length} participació · espais pendents`);
           });
       })
       .catch((err) => {
@@ -9937,7 +10252,7 @@ function App() {
           />
         )}
         {view === "inscripcions" && <InscripcionsView inscripcions={inscripcions} />}
-        {view === "participacio" && <ParticipacioView rows={participacio} />}
+        {view === "participacio" && <ParticipacioView rows={participacio} oficial={participacioOficial} />}
       </Shell>
       <style>{css}</style>
     </>
@@ -16394,6 +16709,288 @@ body, button, input, select, textarea { font-family: Montserrat, Arial, sans-ser
 
 .participacioView > * {
   min-width: 0;
+}
+
+
+/* ===== Xifres oficials de participació ===== */
+.participacioOficial {
+  display: grid;
+  gap: 16px;
+}
+
+.participacioOficial.loading {
+  padding: 18px;
+  border-radius: 18px;
+  background: #fff;
+  border: 1px dashed #d9d6d0;
+  color: #5d5a55;
+  font-weight: 700;
+}
+
+.participacioOficialHead h2 {
+  margin: 2px 0 4px;
+  font-size: 24px;
+  letter-spacing: -0.03em;
+}
+
+.participacioOficialHead p {
+  margin: 0;
+  color: #5d5a55;
+}
+
+.participacioOficialKpis {
+  display: grid;
+  grid-template-columns: 1.4fr repeat(3, 1fr);
+  gap: 12px;
+}
+
+.oficialKpi {
+  background: #fff;
+  border: 1px solid #ebe8e3;
+  border-radius: 18px;
+  padding: 16px 18px;
+  display: grid;
+  gap: 2px;
+}
+
+.oficialKpi span {
+  font-size: 12px;
+  font-weight: 850;
+  color: #77736c;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+}
+
+.oficialKpi strong {
+  font-size: 30px;
+  font-weight: 950;
+  letter-spacing: -0.04em;
+}
+
+.oficialKpi strong em {
+  font-style: normal;
+  font-size: 18px;
+  color: #9a968f;
+}
+
+.oficialKpi small {
+  color: #77736c;
+  font-weight: 700;
+}
+
+.oficialKpi.main {
+  background: #111;
+  color: #fff;
+  border-color: #111;
+}
+
+.oficialKpi.main span,
+.oficialKpi.main small {
+  color: rgba(255,255,255,.7);
+}
+
+.oficialKpi.main strong {
+  font-size: 40px;
+}
+
+.oficialKpi.warn {
+  background: #fff7e0;
+  border-color: #f3dc8c;
+}
+
+.participacioOficialGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.oficialCard {
+  background: #fff;
+  border: 1px solid #ebe8e3;
+  border-radius: 20px;
+  padding: 18px 20px;
+  min-width: 0;
+}
+
+.oficialCard h3 {
+  margin: 0 0 14px;
+  font-size: 17px;
+}
+
+.oficialCard h3 small {
+  font-size: 12px;
+  color: #9a968f;
+  font-weight: 700;
+  margin-left: 6px;
+}
+
+.oficialBars {
+  display: grid;
+  gap: 10px;
+}
+
+.oficialBar div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 750;
+  margin-bottom: 4px;
+}
+
+.oficialBar div b {
+  font-weight: 900;
+}
+
+.oficialBar i {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background: #f1f0ed;
+  overflow: hidden;
+}
+
+.oficialBar i em {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #5aa9e6, #7fc8f8);
+}
+
+.oficialBar.alt i em {
+  background: linear-gradient(90deg, #ff6392, #ffa3be);
+}
+
+.oficialRankingHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.oficialCriteris {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.oficialCriteris span {
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #f1f0ed;
+  color: #5d5a55;
+}
+
+.oficialRanking {
+  display: grid;
+  gap: 6px;
+}
+
+.oficialRankingRow {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: center;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: #f7f6f3;
+}
+
+.oficialRankingRow > b {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: #111;
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+}
+
+.oficialRankingRow div {
+  display: grid;
+  min-width: 0;
+}
+
+.oficialRankingRow div strong {
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oficialRankingRow div span {
+  font-size: 12px;
+  color: #77736c;
+  font-weight: 700;
+}
+
+.oficialRankingRow .criteri {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 850;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.oficialRankingRow .criteri.insc {
+  background: rgba(90,169,230,.16);
+  color: #1f78b7;
+}
+
+.oficialRankingRow .criteri.form {
+  background: rgba(255,99,146,.14);
+  color: #b72d61;
+}
+
+.oficialRankingValue {
+  font-size: 18px;
+  font-weight: 950;
+  letter-spacing: -0.03em;
+  min-width: 80px;
+  text-align: right;
+}
+
+.oficialMore {
+  margin-top: 10px;
+  border: 1px solid #e3e0da;
+  background: #fff;
+  border-radius: 11px;
+  padding: 8px 12px;
+  font-weight: 850;
+  cursor: pointer;
+}
+
+.oficialMore:hover {
+  background: #f3f2ef;
+}
+
+.participacioOficialDivider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  color: #77736c;
+  font-size: 12px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+
+.participacioOficialDivider::before,
+.participacioOficialDivider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #e3e0da;
+}
+
+@media (max-width: 1100px) {
+  .participacioOficialKpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .participacioOficialGrid { grid-template-columns: 1fr; }
 }
 
 `;
