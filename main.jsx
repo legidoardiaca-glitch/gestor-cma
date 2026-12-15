@@ -9829,7 +9829,7 @@ function ParticipacioView({ rows, oficial }) {
 
       <div className="participacioKpis">
         <StatCard label="Inscrits totals" value={formatParticipationNumber(totals.inscrits)} hint="Només PRÒPIES / EINA NOVA" />
-        <StatCard label="Visitants totals" value={formatParticipationNumber(totals.visitantsTotals)} hint="Totes les activitats filtrades" />
+        <StatCard label="Visitants per passi" value={formatParticipationNumber(totals.visitantsTotals)} hint="Només pestanya INSCRIPCIONS · la xifra oficial és a dalt" />
         <StatCard label="Ocupació" value={formatParticipationPercent(totals.ocupacioRate)} hint="Visitants / aforament, només activitats amb dades completes" />
         <StatCard label="Absentisme" value={formatParticipationPercent(totals.absentismeRate)} hint="Absents / inscrits, només activitats amb inscrits i visitants" />
         <StatCard label="Activitats amb inscripció" value={formatParticipationNumber(totals.activitatsAmbInscripcio)} hint="Check a PRÒPIES o EINA NOVA" />
