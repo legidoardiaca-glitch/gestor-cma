@@ -4,3 +4,6 @@
 .env
 dist/
 node_modules/
+
+# caches de scripts
+scripts/.cache/

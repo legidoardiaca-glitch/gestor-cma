@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -295,6 +295,89 @@ async function loadInscripcionsFromCsv() {
   return parseCsv(csvText);
 }
 
+
+const INSCRIPCIONS_ANON_URL = "/data/inscripcions/inscripcions-anon.json";
+
+const INSCRIPCIO_ESTATS = {
+  confirmada: "Confirmada",
+  promocionada: "Promocionada",
+  cancellada: "Cancel·lada",
+  espera: "Llista d'espera",
+  altres: "Altres",
+};
+
+function isInscripcioConfirmada(row) {
+  return row.estat === "confirmada" || row.estat === "promocionada";
+}
+
+async function loadInscripcionsAnon() {
+  const response = await fetch(INSCRIPCIONS_ANON_URL, { cache: "no-store" });
+  if (!response.ok) throw new Error(`Error carregant inscripcions: ${response.status}`);
+  const payload = await response.json();
+  const columns = payload.columnes || [];
+  const col = (name) => columns.indexOf(name);
+  const index = {
+    activitat: col("activitat"),
+    dataSessio: col("dataSessio"),
+    estat: col("estat"),
+    entrades: col("entradesConfirmades"),
+    entradesDemanades: col("entradesDemanades"),
+    genere: col("genere"),
+    arquitecte: col("arquitecte"),
+    canal: col("canal"),
+    idioma: col("idioma"),
+    zona: col("zona"),
+    persona: col("persona"),
+    dataAlta: col("dataAlta"),
+  };
+  const activitats = payload.activitats || [];
+  const zones = payload.zones || {};
+
+  const rows = (payload.files || []).map((values, position) => {
+    const activitat = activitats[values[index.activitat]] || {};
+    const zonaKey = values[index.zona] || "sense";
+    const zona = zones[zonaKey] || { ambit: "Sense codi postal", nom: "Sense codi postal" };
+    const estat = values[index.estat] || "altres";
+    const idioma = values[index.idioma] || "";
+
+    return {
+      _row: position + 1,
+      id: String(activitat.idIntern || "").split("_")[0],
+      idIntern: activitat.idIntern || "",
+      idWeb: activitat.idWeb || "",
+      titolWeb: activitat.titol || "",
+      categoria: activitat.categoria || "Sense lligar",
+      districteActivitat: activitat.districte || "",
+      dataSessio: values[index.dataSessio] || "",
+      mesSessio: (values[index.dataSessio] || "").slice(0, 7),
+      estat,
+      estatLabel: INSCRIPCIO_ESTATS[estat] || estat,
+      entrades: Number(values[index.entrades]) || 0,
+      entradesDemanades: Number(values[index.entradesDemanades]) || 0,
+      genereText: values[index.genere] || "Sense resposta",
+      genere: normalizeGender(values[index.genere]),
+      esArquitecte: values[index.arquitecte] || "Sense resposta",
+      comEnsConeix: values[index.canal] || "Sense resposta",
+      idioma: { ca: "Català", es: "Castellà", en: "Anglès" }[idioma] || idioma || "Sense dada",
+      zona: zonaKey,
+      zonaNom: zona.nom,
+      ambit: zona.ambit,
+      lat: zona.lat,
+      lon: zona.lon,
+      persona: Number(values[index.persona]) || 0,
+      dataAlta: values[index.dataAlta] || "",
+      // Compatibilitat amb la resta de pantalles
+      procedenciaDistricte: zona.ambit === "Barcelona" ? zona.nom : zona.ambit === "Resta de Catalunya" ? `Fora de Barcelona · ${zona.nom}` : zona.nom,
+      barri: zona.nom,
+      ciutat: zona.ambit === "Barcelona" ? "Barcelona" : zona.nom,
+      codiPostal: "",
+      nom: "",
+      cognom: "",
+    };
+  });
+
+  return { rows, meta: { exportat: payload.exportat, generat: payload.generat, resum: payload.resum || {}, zones } };
+}
 
 async function loadEspaisFromCsv() {
   const response = await fetch(ESPAIS_CSV_URL, { cache: "no-store" });
@@ -2765,12 +2848,13 @@ async function loadLeafletAssets() {
 function getMapBaseLayer(baseId) {
   const bases = {
     positron: {
-      url: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+      attribution: '&copy; Esri, HERE, Garmin, &copy; OpenStreetMap',
+      maxNativeZoom: 16,
     },
     voyager: {
-      url: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+      attribution: '&copy; Esri, HERE, Garmin, &copy; OpenStreetMap',
     },
     osm: {
       url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
@@ -3022,7 +3106,7 @@ function TileSpacesMap({ spaces, selected, setSelectedName }) {
           {mapData.tiles.map((tile) => (
             <img
               key={`${zoom}-${tile.x}-${tile.y}`}
-              src={`https://a.basemaps.cartocdn.com/light_all/${zoom}/${tile.x}/${tile.y}@2x.png`}
+              src={`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/${zoom}/${tile.y}/${tile.x}`}
               alt=""
               loading="lazy"
               className="tileMapTile"
@@ -5119,6 +5203,440 @@ function summarizeClipping(reculls, impacts) {
     latestReculls: reculls.slice(0, 6),
     latestImpacts: impacts.slice(0, 10),
   };
+}
+
+// ===== Inscripcions · procedència i perfil amb filtres creuats =====
+
+const INSCRIPCIONS_FILTER_DIMENSIONS = [
+  { key: "estat", label: "Estat", get: (row) => row.estatLabel },
+  { key: "categoria", label: "Tipologia", get: (row) => row.categoria },
+  { key: "ambit", label: "Procedència", get: (row) => row.ambit },
+  { key: "zona", label: "Zona", get: (row) => row.zona, display: (value, rows) => rows.find((row) => row.zona === value)?.zonaNom || value },
+  { key: "genere", label: "Gènere", get: (row) => row.genereText },
+  { key: "arquitecte", label: "Arquitecte/a", get: (row) => row.esArquitecte },
+  { key: "canal", label: "Com ens ha conegut", get: (row) => row.comEnsConeix },
+  { key: "idioma", label: "Idioma", get: (row) => row.idioma },
+  { key: "mes", label: "Mes de la sessió", get: (row) => row.mesSessio || "Sense data", display: (value) => (value === "Sense data" ? value : formatMonth(value)) },
+  { key: "activitat", label: "Activitat", get: (row) => row.titolWeb },
+];
+
+const INSCRIPCIONS_DIMENSION_BY_KEY = Object.fromEntries(INSCRIPCIONS_FILTER_DIMENSIONS.map((dimension) => [dimension.key, dimension]));
+
+const ESTAT_CONFIRMADES = "__confirmades";
+
+function matchesInscripcioFilters(row, filters, skipKey = "") {
+  return Object.entries(filters).every(([key, value]) => {
+    if (!value || key === skipKey) return true;
+    if (key === "estat" && value === ESTAT_CONFIRMADES) return isInscripcioConfirmada(row);
+    const dimension = INSCRIPCIONS_DIMENSION_BY_KEY[key];
+    return dimension ? dimension.get(row) === value : true;
+  });
+}
+
+function measureInscripcions(rows, metric) {
+  if (metric === "entrades") return rows.reduce((sum, row) => sum + (row.entrades || 0), 0);
+  if (metric === "persones") return new Set(rows.map((row) => row.persona).filter(Boolean)).size;
+  return rows.length;
+}
+
+function groupInscripcions(rows, getKey, metric) {
+  const groups = new Map();
+  rows.forEach((row) => {
+    const key = getKey(row) || "Sense dada";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  });
+  return Array.from(groups.entries())
+    .map(([key, items]) => ({ key, value: measureInscripcions(items, metric) }))
+    .sort((a, b) => b.value - a.value);
+}
+
+function formatShare(value, total, mode) {
+  const pct = total > 0 ? (value / total) * 100 : 0;
+  const pctText = `${pct.toLocaleString("ca-ES", { maximumFractionDigits: pct < 10 ? 1 : 0 })}%`;
+  if (mode === "pct") return pctText;
+  if (mode === "n") return value.toLocaleString("ca-ES");
+  return `${pctText} · ${value.toLocaleString("ca-ES")}`;
+}
+
+function InscripcionsBarsCard({ title, dimensionKey, items, total, selected, onSelect, mode, limit = 10, labelFor = (key) => key, tone = "blue" }) {
+  const [expanded, setExpanded] = useState(false);
+  const visible = expanded ? items : items.slice(0, limit);
+  const max = Math.max(...items.map((item) => item.value), 1);
+
+  return (
+    <section className={`inscBarsCard ${selected ? "hasSelection" : ""}`}>
+      <header>
+        <h3>{title}</h3>
+        {selected ? (
+          <button type="button" className="inscClear" onClick={() => onSelect(dimensionKey, "")}>Treure filtre ×</button>
+        ) : (
+          <span>{items.length} opcions</span>
+        )}
+      </header>
+      <div className="inscBars">
+        {visible.map((item) => {
+          const isSelected = selected === item.key;
+          return (
+            <button
+              type="button"
+              key={item.key}
+              className={`inscBar ${isSelected ? "selected" : ""} ${selected && !isSelected ? "dimmed" : ""}`}
+              onClick={() => onSelect(dimensionKey, isSelected ? "" : item.key)}
+              title={`${labelFor(item.key)} · ${formatShare(item.value, total, "both")}`}
+            >
+              <span className="inscBarLabel">{labelFor(item.key)}</span>
+              <span className="inscBarValue">{formatShare(item.value, total, mode)}</span>
+              <span className={`inscBarTrack ${tone}`}><i style={{ width: `${(item.value / max) * 100}%` }} /></span>
+            </button>
+          );
+        })}
+        {items.length === 0 && <p className="inscEmpty">Cap dada amb aquests filtres.</p>}
+      </div>
+      {items.length > limit && (
+        <button type="button" className="inscMore" onClick={() => setExpanded((value) => !value)}>
+          {expanded ? "Mostrar menys" : `Veure totes (${items.length})`}
+        </button>
+      )}
+    </section>
+  );
+}
+
+function ProcedenciaLeafletMap({ values, zones, selectedZone, onSelectZone, metricLabel }) {
+  const containerRef = useRef(null);
+  const mapRef = useRef(null);
+  const layerRef = useRef(null);
+  const [geo, setGeo] = useState(null);
+  const [ready, setReady] = useState(false);
+  const [mapError, setMapError] = useState("");
+  const [extent, setExtent] = useState("bcn");
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([loadLeafletAssets(), fetch("/data/geo/districtes-bcn.json").then((response) => response.json())])
+      .then(([L, geojson]) => {
+        if (cancelled || !containerRef.current || mapRef.current) return;
+        const map = L.map(containerRef.current, { zoomControl: true, scrollWheelZoom: false, attributionControl: true });
+        const base = getMapBaseLayer("positron");
+        L.tileLayer(base.url, { attribution: base.attribution, maxZoom: 18, maxNativeZoom: base.maxNativeZoom || 18 }).addTo(map);
+        map.setView([41.395, 2.165], 12);
+        mapRef.current = map;
+        setGeo(geojson);
+        setReady(true);
+      })
+      .catch((error) => setMapError(error.message || String(error)));
+    return () => {
+      cancelled = true;
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const L = window.L;
+    if (!ready || !map || !L || !geo) return;
+
+    if (layerRef.current) layerRef.current.remove();
+    const group = L.layerGroup().addTo(map);
+    layerRef.current = group;
+
+    const districtValues = geo.features.map((feature) => values[`bcn:${feature.properties.nom}`] || 0);
+    const maxDistrict = Math.max(...districtValues, 1);
+    const pointKeys = Object.keys(zones).filter((key) => zones[key].lat && (values[key] || 0) > 0);
+    const maxPoint = Math.max(...pointKeys.map((key) => values[key] || 0), 1);
+    const colorFor = (ratio) => {
+      const stops = [[232, 243, 252], [127, 200, 248], [90, 169, 230], [31, 120, 183], [17, 62, 110]];
+      const position = Math.min(0.999, Math.max(0, ratio)) * (stops.length - 1);
+      const index = Math.floor(position);
+      const t = position - index;
+      const a = stops[index];
+      const b = stops[index + 1];
+      return `rgb(${a.map((value, i) => Math.round(value + (b[i] - value) * t)).join(",")})`;
+    };
+
+    geo.features.forEach((feature) => {
+      const key = `bcn:${feature.properties.nom}`;
+      const value = values[key] || 0;
+      const isSelected = selectedZone === key;
+      const layer = L.geoJSON(feature, {
+        style: {
+          color: isSelected ? "#111" : "#ffffff",
+          weight: isSelected ? 3 : 1.5,
+          fillColor: colorFor(Math.sqrt(value / maxDistrict)),
+          fillOpacity: selectedZone && !isSelected ? 0.35 : 0.85,
+        },
+      });
+      layer.bindTooltip(`<strong>${feature.properties.nom}</strong><br>${value.toLocaleString("ca-ES")} ${metricLabel}`, { sticky: true });
+      layer.on("click", () => onSelectZone(isSelected ? "" : key));
+      layer.on("mouseover", (event) => event.target.setStyle({ weight: 3, color: "#111" }));
+      layer.on("mouseout", (event) => event.target.setStyle({ weight: isSelected ? 3 : 1.5, color: isSelected ? "#111" : "#ffffff" }));
+      layer.addTo(group);
+    });
+
+    pointKeys.forEach((key) => {
+      const zone = zones[key];
+      const value = values[key] || 0;
+      const isSelected = selectedZone === key;
+      const radius = 4 + Math.sqrt(value / maxPoint) * 22;
+      const circle = L.circleMarker([zone.lat, zone.lon], {
+        radius,
+        color: isSelected ? "#111" : "#ffffff",
+        weight: isSelected ? 3 : 1.5,
+        fillColor: zone.ambit === "Resta d'Espanya" ? "#cdb4db" : "#ff6392",
+        fillOpacity: selectedZone && !isSelected ? 0.3 : 0.75,
+      });
+      circle.bindTooltip(`<strong>${zone.nom}</strong><br>${zone.ambit}<br>${value.toLocaleString("ca-ES")} ${metricLabel}`);
+      circle.on("click", () => onSelectZone(isSelected ? "" : key));
+      circle.addTo(group);
+    });
+  }, [ready, geo, values, zones, selectedZone, onSelectZone, metricLabel]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    if (extent === "bcn") map.setView([41.395, 2.165], 12);
+    if (extent === "cat") map.setView([41.75, 1.75], 8);
+    if (extent === "esp") map.setView([40.2, -3.5], 6);
+  }, [extent, ready]);
+
+  return (
+    <div className="inscMapWrap">
+      <div className="inscMapControls">
+        {[
+          ["bcn", "Barcelona"],
+          ["cat", "Catalunya"],
+          ["esp", "Espanya"],
+        ].map(([id, label]) => (
+          <button key={id} type="button" className={extent === id ? "active" : ""} onClick={() => setExtent(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div ref={containerRef} className="inscMap" />
+      {mapError && <div className="inscMapError">No s'ha pogut carregar el mapa: {mapError}</div>}
+      <div className="inscMapLegend">
+        <span><i className="legendDistrict" /> Districtes de Barcelona</span>
+        <span><i className="legendCat" /> Municipis de Catalunya</span>
+        <span><i className="legendEsp" /> Províncies de la resta d'Espanya</span>
+      </div>
+    </div>
+  );
+}
+
+function InscripcionsMapView({ rows, meta }) {
+  const [filters, setFilters] = useState({ estat: ESTAT_CONFIRMADES });
+  const [mode, setMode] = useState("both");
+  const [metric, setMetric] = useState("inscripcions");
+
+  const setFilter = useCallback((key, value) => {
+    setFilters((current) => {
+      const next = { ...current, [key]: value };
+      if (key === "ambit" && value && current.zona && !rows.some((row) => row.zona === current.zona && row.ambit === value)) next.zona = "";
+      return next;
+    });
+  }, [rows]);
+
+  const selectZone = useCallback((zone) => setFilter("zona", zone), [setFilter]);
+
+  const filtered = useMemo(() => rows.filter((row) => matchesInscripcioFilters(row, filters)), [rows, filters]);
+  const total = measureInscripcions(filtered, metric);
+  const metricLabel = metric === "entrades" ? "entrades" : metric === "persones" ? "persones" : "inscripcions";
+
+  const groupsFor = useCallback(
+    (key) => {
+      const dimension = INSCRIPCIONS_DIMENSION_BY_KEY[key];
+      const scoped = rows.filter((row) => matchesInscripcioFilters(row, filters, key));
+      return { items: groupInscripcions(scoped, dimension.get, metric), total: measureInscripcions(scoped, metric) };
+    },
+    [rows, filters, metric]
+  );
+
+  const zoneValues = useMemo(() => {
+    const scoped = rows.filter((row) => matchesInscripcioFilters(row, filters, "zona"));
+    return Object.fromEntries(groupInscripcions(scoped, (row) => row.zona, metric).map((item) => [item.key, item.value]));
+  }, [rows, filters, metric]);
+
+  const zoneLabel = (key) => meta.zones?.[key]?.nom || key;
+
+  const kpis = useMemo(() => {
+    const people = new Set(filtered.map((row) => row.persona).filter(Boolean));
+    const bcn = filtered.filter((row) => row.ambit === "Barcelona").length;
+    const withArch = filtered.filter((row) => row.esArquitecte === "Sí" || row.esArquitecte === "No");
+    const arch = withArch.filter((row) => row.esArquitecte === "Sí").length;
+    return {
+      inscripcions: filtered.length,
+      entrades: filtered.reduce((sum, row) => sum + (row.entrades || 0), 0),
+      persones: people.size,
+      activitats: new Set(filtered.map((row) => row.idWeb || row.titolWeb)).size,
+      bcnPct: filtered.length ? (bcn / filtered.length) * 100 : 0,
+      archPct: withArch.length ? (arch / withArch.length) * 100 : 0,
+      repeticio: people.size ? filtered.length / people.size : 0,
+    };
+  }, [filtered]);
+
+  const activeFilters = Object.entries(filters).filter(([, value]) => value);
+  const exportat = meta.exportat ? new Date(meta.exportat).toLocaleString("ca-ES", { dateStyle: "long", timeStyle: "short" }) : "";
+  const dimensionCard = (key, title, extra = {}) => {
+    const { items, total: cardTotal } = groupsFor(key);
+    return (
+      <InscripcionsBarsCard
+        key={key}
+        title={title}
+        dimensionKey={key}
+        items={items}
+        total={cardTotal}
+        selected={filters[key] && filters[key] !== ESTAT_CONFIRMADES ? filters[key] : ""}
+        onSelect={setFilter}
+        mode={mode}
+        {...extra}
+      />
+    );
+  };
+
+  return (
+    <div className="inscView">
+      <Top
+        title="Inscripcions"
+        subtitle={`Procedència i perfil de les persones inscrites a l'eina web${exportat ? ` · exportació del ${exportat}` : ""}. Dades anonimitzades.`}
+      />
+
+      <div className="inscFilterPanel">
+        <div className="inscFilterSelects">
+          <label>
+            <span>Estat</span>
+            <select value={filters.estat || ""} onChange={(event) => setFilter("estat", event.target.value)}>
+              <option value={ESTAT_CONFIRMADES}>Confirmades (confirmada o promocionada)</option>
+              <option value="">Totes</option>
+              {Object.values(INSCRIPCIO_ESTATS).filter((label) => label !== "Altres").map((label) => (
+                <option key={label} value={label}>{label}</option>
+              ))}
+            </select>
+          </label>
+          {["categoria", "ambit", "genere", "arquitecte", "canal", "idioma", "mes"].map((key) => {
+            const dimension = INSCRIPCIONS_DIMENSION_BY_KEY[key];
+            const { items } = groupsFor(key);
+            return (
+              <label key={key}>
+                <span>{dimension.label}</span>
+                <select value={filters[key] || ""} onChange={(event) => setFilter(key, event.target.value)}>
+                  <option value="">Tots</option>
+                  {items
+                    .slice()
+                    .sort((a, b) => (key === "mes" ? a.key.localeCompare(b.key) : 0))
+                    .map((item) => (
+                      <option key={item.key} value={item.key}>
+                        {dimension.display ? dimension.display(item.key, rows) : item.key} ({item.value.toLocaleString("ca-ES")})
+                      </option>
+                    ))}
+                </select>
+              </label>
+            );
+          })}
+        </div>
+
+        <div className="inscFilterRow">
+          <div className="inscSegment" role="group" aria-label="Què es compta">
+            <span>Comptar</span>
+            {[
+              ["inscripcions", "Inscripcions"],
+              ["entrades", "Entrades"],
+              ["persones", "Persones úniques"],
+            ].map(([id, label]) => (
+              <button key={id} type="button" className={metric === id ? "active" : ""} onClick={() => setMetric(id)}>{label}</button>
+            ))}
+          </div>
+          <div className="inscSegment" role="group" aria-label="Vista">
+            <span>Vista</span>
+            {[
+              ["both", "% i nº"],
+              ["pct", "%"],
+              ["n", "Nº"],
+            ].map(([id, label]) => (
+              <button key={id} type="button" className={mode === id ? "active" : ""} onClick={() => setMode(id)}>{label}</button>
+            ))}
+          </div>
+        </div>
+
+        <div className="inscActive">
+          <span>
+            Mostrant <b>{filtered.length.toLocaleString("ca-ES")}</b> de {rows.length.toLocaleString("ca-ES")} inscripcions · Clica una barra o una zona del mapa per filtrar
+          </span>
+          {activeFilters.map(([key, value]) => {
+            const dimension = INSCRIPCIONS_DIMENSION_BY_KEY[key];
+            const label = value === ESTAT_CONFIRMADES ? "Confirmades" : key === "zona" ? zoneLabel(value) : dimension?.display ? dimension.display(value, rows) : value;
+            return (
+              <button key={key} type="button" className="inscChip" onClick={() => setFilter(key, "")}>
+                {dimension?.label}: {label} <b>×</b>
+              </button>
+            );
+          })}
+          {activeFilters.length > 1 && (
+            <button type="button" className="inscChip clear" onClick={() => setFilters({})}>Netejar tot</button>
+          )}
+        </div>
+      </div>
+
+      <div className="inscKpis">
+        <div className="inscKpi main"><span>Inscripcions</span><strong>{kpis.inscripcions.toLocaleString("ca-ES")}</strong><small>{kpis.entrades.toLocaleString("ca-ES")} entrades</small></div>
+        <div className="inscKpi"><span>Persones úniques</span><strong>{kpis.persones.toLocaleString("ca-ES")}</strong><small>{kpis.repeticio.toLocaleString("ca-ES", { maximumFractionDigits: 2 })} inscripcions per persona</small></div>
+        <div className="inscKpi"><span>Activitats</span><strong>{kpis.activitats.toLocaleString("ca-ES")}</strong><small>amb inscripcions</small></div>
+        <div className="inscKpi"><span>Des de Barcelona</span><strong>{kpis.bcnPct.toLocaleString("ca-ES", { maximumFractionDigits: 0 })}%</strong><small>segons el codi postal</small></div>
+        <div className="inscKpi"><span>Arquitectes</span><strong>{kpis.archPct.toLocaleString("ca-ES", { maximumFractionDigits: 0 })}%</strong><small>de qui ho ha respost</small></div>
+      </div>
+
+      <div className="inscMapGrid">
+        <section className="inscMapCard">
+          <header>
+            <h3>Mapa de procedència</h3>
+            <span>{filters.zona ? `Filtrant per ${zoneLabel(filters.zona)} · torna a clicar per treure-ho` : "Clica un districte o un punt per filtrar"}</span>
+          </header>
+          <ProcedenciaLeafletMap values={zoneValues} zones={meta.zones || {}} selectedZone={filters.zona || ""} onSelectZone={selectZone} metricLabel={metricLabel} />
+        </section>
+        <div className="inscMapSide">
+          {dimensionCard("ambit", "Procedència", { tone: "pink" })}
+          {dimensionCard("zona", "Districtes i municipis", { labelFor: zoneLabel, limit: 8 })}
+        </div>
+      </div>
+
+      <div className="inscCardsGrid">
+        {dimensionCard("categoria", "Tipologia d'activitat")}
+        {dimensionCard("genere", "Gènere", { tone: "pink" })}
+        {dimensionCard("arquitecte", "Arquitecte/a", { tone: "purple" })}
+        {dimensionCard("canal", "Com ens ha conegut", { tone: "green" })}
+        {dimensionCard("idioma", "Idioma de la inscripció", { tone: "yellow" })}
+        {dimensionCard("mes", "Mes de la sessió", { labelFor: (key) => (key === "Sense data" ? key : formatMonth(key)), limit: 12 })}
+      </div>
+
+      <div className="inscCardsGrid two">
+        {dimensionCard("activitat", "Activitats amb més inscripcions", { limit: 12 })}
+        {(() => {
+          const { items, total: estatTotal } = groupsFor("estat");
+          return (
+            <InscripcionsBarsCard
+              title="Estat de les inscripcions"
+              dimensionKey="estat"
+              items={items}
+              total={estatTotal}
+              selected={filters.estat && filters.estat !== ESTAT_CONFIRMADES ? filters.estat : ""}
+              onSelect={setFilter}
+              mode={mode}
+              tone="purple"
+            />
+          );
+        })()}
+      </div>
+
+      <p className="inscFootnote">
+        Font: exportació de l'eina d'inscripcions{exportat ? ` (${exportat})` : ""}. No hi compten les inscripcions anonimitzades per l'eina
+        ({(meta.resum?.anonimitzades_excloses || 0).toLocaleString("ca-ES")}) ni les d'activitats cancel·lades. La procedència es calcula pel codi postal
+        (aproximat quan un codi postal toca dos districtes). Cada inscripció s'ha lligat amb el seu passi pel títol i la data
+        ({(meta.resum?.sense_lligar || 0).toLocaleString("ca-ES")} sense lligar surten com a «Sense lligar»).
+      </p>
+    </div>
+  );
 }
 
 function ClippingView() {
@@ -10155,6 +10673,8 @@ function App() {
   const [rows, setRows] = useState([]);
   const [dataScope, setDataScope] = useState("published");
   const [inscripcions, setInscripcions] = useState([]);
+  const [inscripcionsTotes, setInscripcionsTotes] = useState([]);
+  const [inscripcionsMeta, setInscripcionsMeta] = useState(null);
   const [participacio, setParticipacio] = useState([]);
   const [participacioOficial, setParticipacioOficial] = useState({ status: "loading", data: null, error: "" });
   const [apiSpaces, setApiSpaces] = useState([]);
@@ -10169,7 +10689,10 @@ function App() {
   useEffect(() => {
     Promise.all([
       loadPassisFromIndex(),
-      loadInscripcionsFromCsv().catch(() => []),
+      loadInscripcionsAnon().catch((anonError) => {
+        console.warn("No s'ha pogut carregar el fitxer d'inscripcions anonimitzat; es fa servir el full antic", anonError);
+        return loadInscripcionsFromCsv().catch(() => []);
+      }),
       loadParticipacioFromCsv().catch((error) => {
         console.error("No s'ha pogut carregar Participació", error);
         return { __participacioError: error.message || String(error), rows: [] };
@@ -10233,10 +10756,17 @@ function App() {
         const isCancelledRef = (row) =>
           (row.idIntern && cancelledIds.has(row.idIntern)) || (row.idWeb && cancelledIds.has(row.idWeb));
 
-        const inscripcionsNormalitzades = inscripcionsRowsRaw
-          .filter((row) => row.id || row.id_intern || row.id_web || row.nom || row.cognom)
-          .map(normalizeInscripcio)
-          .filter((row) => !isCancelledRef(row));
+        const inscripcionsAnon = inscripcionsRowsRaw && !Array.isArray(inscripcionsRowsRaw) ? inscripcionsRowsRaw : null;
+        const inscripcionsTotesNormalitzades = inscripcionsAnon
+          ? inscripcionsAnon.rows.filter((row) => !isCancelledRef(row))
+          : (inscripcionsRowsRaw || [])
+              .filter((row) => row.id || row.id_intern || row.id_web || row.nom || row.cognom)
+              .map(normalizeInscripcio)
+              .filter((row) => !isCancelledRef(row));
+        // A la resta de la web només compten les inscripcions confirmades (confirmada o promocionada).
+        const inscripcionsNormalitzades = inscripcionsAnon
+          ? inscripcionsTotesNormalitzades.filter(isInscripcioConfirmada)
+          : inscripcionsTotesNormalitzades;
 
         const participacioError = participacioRowsRaw?.__participacioError || "";
         const participacioRowsSafe = Array.isArray(participacioRowsRaw) ? participacioRowsRaw : [];
@@ -10247,6 +10777,8 @@ function App() {
 
         setRows(passis);
         setInscripcions(inscripcionsNormalitzades);
+        setInscripcionsTotes(inscripcionsTotesNormalitzades);
+        setInscripcionsMeta(inscripcionsAnon ? inscripcionsAnon.meta : null);
         setParticipacio(participacioNormalitzada);
         setApiSpaces([]);
 
@@ -10379,7 +10911,11 @@ function App() {
             setSelectedActivityId={setSelectedActivityId}
           />
         )}
-        {view === "inscripcions" && <InscripcionsView inscripcions={inscripcions} />}
+        {view === "inscripcions" && (
+          inscripcionsMeta
+            ? <InscripcionsMapView rows={inscripcionsTotes} meta={inscripcionsMeta} />
+            : <InscripcionsView inscripcions={inscripcions} />
+        )}
         {view === "participacio" && <ParticipacioView rows={participacio} oficial={participacioOficial} />}
       </Shell>
       <style>{css}</style>
@@ -17168,6 +17704,242 @@ body, button, input, select, textarea { font-family: Montserrat, Arial, sans-ser
   background: #fff;
   color: #111;
   box-shadow: 0 1px 4px rgba(17,17,17,.12);
+}
+
+
+/* ===== Inscripcions: mapa i filtres creuats ===== */
+.inscView { display: grid; gap: 16px; }
+
+.inscFilterPanel {
+  background: #fff;
+  border: 1px solid #ebe8e3;
+  border-radius: 20px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 12px;
+}
+
+.inscFilterSelects {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.inscFilterSelects label { display: grid; gap: 4px; min-width: 0; }
+.inscFilterSelects span { font-size: 11.5px; font-weight: 850; color: #77736c; }
+.inscFilterSelects select {
+  border: 1px solid #e3e0da;
+  background: #f7f6f3;
+  border-radius: 11px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 750;
+  min-width: 0;
+  width: 100%;
+}
+
+.inscFilterRow { display: flex; gap: 12px; flex-wrap: wrap; }
+
+.inscSegment {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: #ecebe7;
+  border-radius: 12px;
+}
+
+.inscSegment > span {
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: #77736c;
+  padding: 0 8px;
+}
+
+.inscSegment button {
+  border: 0;
+  background: transparent;
+  border-radius: 9px;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  font-weight: 850;
+  color: #5d5a55;
+  cursor: pointer;
+}
+
+.inscSegment button.active { background: #fff; color: #111; box-shadow: 0 1px 3px rgba(17,17,17,.12); }
+
+.inscActive {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid #efede9;
+  font-size: 12.5px;
+  color: #77736c;
+  font-weight: 700;
+}
+
+.inscActive > span { margin-right: 6px; }
+.inscActive b { color: #111; }
+
+.inscChip {
+  border: 0;
+  background: #111;
+  color: #fff;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.inscChip b { color: #fff; margin-left: 4px; }
+.inscChip.clear { background: #fff; color: #111; border: 1px solid #e3e0da; }
+
+.inscKpis { display: grid; grid-template-columns: 1.3fr repeat(4, minmax(0, 1fr)); gap: 12px; }
+
+.inscKpi {
+  background: #fff;
+  border: 1px solid #ebe8e3;
+  border-radius: 18px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 2px;
+}
+
+.inscKpi span { font-size: 11.5px; font-weight: 850; color: #77736c; text-transform: uppercase; letter-spacing: .05em; }
+.inscKpi strong { font-size: 28px; font-weight: 950; letter-spacing: -0.04em; }
+.inscKpi small { color: #77736c; font-weight: 700; font-size: 12px; }
+.inscKpi.main { background: #111; color: #fff; border-color: #111; }
+.inscKpi.main span, .inscKpi.main small { color: rgba(255,255,255,.7); }
+.inscKpi.main strong { font-size: 36px; }
+
+.inscMapGrid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.inscMapSide { display: grid; gap: 16px; }
+
+.inscMapCard, .inscBarsCard {
+  background: #fff;
+  border: 1px solid #ebe8e3;
+  border-radius: 20px;
+  padding: 16px 18px;
+  min-width: 0;
+}
+
+.inscMapCard header, .inscBarsCard header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.inscMapCard h3, .inscBarsCard h3 { margin: 0; font-size: 16px; }
+.inscMapCard header span, .inscBarsCard header span { font-size: 12px; color: #9a968f; font-weight: 700; }
+
+.inscMapWrap { position: relative; }
+.inscMap { height: 520px; border-radius: 14px; overflow: hidden; background: #f1f0ed; }
+.inscMapError { margin-top: 8px; color: #b72d61; font-weight: 700; font-size: 13px; }
+
+.inscMapControls {
+  position: absolute;
+  z-index: 500;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: rgba(255,255,255,.92);
+  border-radius: 11px;
+  box-shadow: 0 4px 14px rgba(17,17,17,.12);
+}
+
+.inscMapControls button {
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 850;
+  cursor: pointer;
+}
+
+.inscMapControls button.active { background: #111; color: #fff; }
+
+.inscMapLegend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 12px; font-weight: 700; color: #5d5a55; }
+.inscMapLegend i { display: inline-block; width: 12px; height: 12px; border-radius: 4px; margin-right: 6px; vertical-align: -2px; }
+.legendDistrict { background: linear-gradient(135deg, #e8f3fc, #1f78b7); }
+.legendCat { background: #ff6392; border-radius: 999px !important; }
+.legendEsp { background: #cdb4db; border-radius: 999px !important; }
+
+.inscCardsGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.inscCardsGrid.two { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+
+.inscBarsCard.hasSelection { border-color: #111; box-shadow: 0 0 0 1px #111; }
+
+.inscClear {
+  border: 0;
+  background: #f3f2ef;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 850;
+  cursor: pointer;
+}
+
+.inscBars { display: grid; gap: 4px; }
+
+.inscBar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.inscBar:hover { background: #f5f4f1; }
+.inscBar.selected { background: #111; color: #fff; }
+.inscBar.dimmed { opacity: .45; }
+
+.inscBarLabel { font-size: 13px; font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inscBarValue { font-size: 12.5px; font-weight: 900; white-space: nowrap; }
+
+.inscBarTrack { grid-column: 1 / -1; height: 7px; border-radius: 999px; background: #f1f0ed; overflow: hidden; }
+.inscBar.selected .inscBarTrack { background: rgba(255,255,255,.2); }
+.inscBarTrack i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #5aa9e6, #7fc8f8); }
+.inscBarTrack.pink i { background: linear-gradient(90deg, #ff6392, #ffa3be); }
+.inscBarTrack.purple i { background: linear-gradient(90deg, #a77fc4, #cdb4db); }
+.inscBarTrack.green i { background: linear-gradient(90deg, #4aa79c, #b9fbc0); }
+.inscBarTrack.yellow i { background: linear-gradient(90deg, #f0c419, #ffe45e); }
+.inscBar.selected .inscBarTrack i { background: #fff; }
+
+.inscMore {
+  margin-top: 8px;
+  border: 1px solid #e3e0da;
+  background: #fff;
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 850;
+  cursor: pointer;
+}
+
+.inscEmpty { color: #9a968f; font-weight: 700; font-size: 13px; margin: 6px 0; }
+
+.inscFootnote { margin: 0; font-size: 12px; color: #77736c; line-height: 1.5; }
+
+@media (max-width: 1200px) {
+  .inscFilterSelects { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .inscKpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .inscMapGrid, .inscCardsGrid, .inscCardsGrid.two { grid-template-columns: 1fr; }
 }
 
 `;
