@@ -788,6 +788,35 @@ function StatCard({ label, value, hint }) {
   );
 }
 
+function formatCount(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return value.toLocaleString("ca-ES");
+  if (typeof value === "string" && /^\d{4,}$/.test(value.trim())) return Number(value).toLocaleString("ca-ES");
+  return value;
+}
+
+function formatAxisNumber(value) {
+  const number = Number(value) || 0;
+  const abs = Math.abs(number);
+  if (abs >= 1000000) return `${(number / 1000000).toLocaleString("ca-ES", { maximumFractionDigits: 1 })} M`;
+  if (abs >= 10000) return `${(number / 1000).toLocaleString("ca-ES", { maximumFractionDigits: 0 })}k`;
+  return number.toLocaleString("ca-ES");
+}
+
+function formatCategoryTick(value) {
+  const text = String(value ?? "");
+  return text.length > 20 ? `${text.slice(0, 19)}…` : text;
+}
+
+function formatTooltipNumber(value, name) {
+  return [Number(value || 0).toLocaleString("ca-ES"), name];
+}
+
+const CHART_LEGEND_PROPS = {
+  iconType: "circle",
+  iconSize: 9,
+  wrapperStyle: { fontSize: 12, fontWeight: 700, paddingTop: 6 },
+};
+
 function Badge({ children, tone = "neutral" }) {
   return <span className={`badge ${tone}`}>{children}</span>;
 }
@@ -1649,7 +1678,7 @@ function ActivitiesView({ rows, setView, selectedActivityId, setSelectedActivity
             placeholder="Buscar per ID, títol, espai, categoria..."
           />
           <div className="resultsCounter">
-            <strong>{filtered.length}</strong>
+            <strong>{formatCount(filtered.length)}</strong>
             <span>{filtered.length === 1 ? "activitat" : "activitats"}</span>
           </div>
         </div>
@@ -2922,7 +2951,7 @@ function SpacesView({ rows, apiSpaces = [], setView, setSelectedActivityId }) {
             placeholder="Buscar espai, barri, districte o adreça..."
           />
           <div className="resultsCounter">
-            <strong>{spaces.length}</strong>
+            <strong>{formatCount(spaces.length)}</strong>
             <span>{spaces.length === 1 ? "espai" : "espais"}</span>
           </div>
         </div>
@@ -3399,7 +3428,7 @@ function DireccioView({ rows, allRows = rows, dataScope = "published", inscripci
             placeholder="Buscar per ID, títol, espai, categoria, encarregada o avís..."
           />
           <div className="resultsCounter">
-            <strong>{filteredIssues.length}</strong>
+            <strong>{formatCount(filteredIssues.length)}</strong>
             <span>{filteredIssues.length === 1 ? "fitxa" : "fitxes"}</span>
           </div>
         </div>
@@ -4214,16 +4243,17 @@ function MonthActivityInscriptionChart({ title, activitiesData, inscriptionsData
   const totalInscriptions = entries.reduce((sum, item) => sum + item.inscripcions, 0);
 
   return (
-    <ChartCard title={title} icon="↔" totalLabel={`${totalActivities} activitats · ${totalInscriptions} inscripcions`}>
+    <ChartCard title={title} icon="↔" totalLabel={`${formatCount(totalActivities)} activitats · ${formatCount(totalInscriptions)} inscripcions`}>
       <div className="chartBody">
         <ResponsiveContainer width="100%" height={300}>
           <BarChart data={entries} margin={{ top: 22, right: 16, bottom: 18, left: 0 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} />
             <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fontSize: 12 }} />
-            <YAxis tickLine={false} axisLine={false} />
-            <Tooltip />
-            <Bar dataKey="activitats" fill="#2f6fdd" radius={[8, 8, 0, 0]} />
-            <Bar dataKey="inscripcions" fill="#4aa79c" radius={[8, 8, 0, 0]} />
+            <YAxis tickLine={false} axisLine={false} tickFormatter={formatAxisNumber} />
+            <Tooltip formatter={formatTooltipNumber} />
+            <Legend {...CHART_LEGEND_PROPS} />
+            <Bar dataKey="activitats" name="Activitats" fill="#2f6fdd" radius={[8, 8, 0, 0]} />
+            <Bar dataKey="inscripcions" name="Inscripcions" fill="#4aa79c" radius={[8, 8, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>
@@ -4260,7 +4290,7 @@ function KpiCard({ icon, tone, label, value }) {
     <div className="kpiCard">
       <div className={`kpiIcon ${tone}`}>{icon}</div>
       <div>
-        <div className="kpiValue">{value}</div>
+        <div className="kpiValue">{formatCount(value)}</div>
         <div className="kpiLabel">{label}</div>
       </div>
     </div>
@@ -4410,7 +4440,7 @@ function DistrictBars({ title, data }) {
   const total = entries.reduce((sum, item) => sum + item.value, 0);
 
   return (
-    <ChartCard title={title} icon="▰" totalLabel={`Total: ${total} activitats`}>
+    <ChartCard title={title} icon="▰" totalLabel={`Total: ${formatCount(total)} activitats`}>
       <div className="chartBody districtChartBody bossDistrictChartBody">
         <ResponsiveContainer width="100%" height={340}>
           <BarChart
@@ -4444,7 +4474,7 @@ function ManagerBars({ title, data }) {
   const total = entries.length;
 
   return (
-    <ChartCard title={title} icon="♙" totalLabel={`Total: ${total} encarregades`}>
+    <ChartCard title={title} icon="♙" totalLabel={`Total: ${formatCount(total)} encarregades`}>
       <div className="chartBody">
         <ResponsiveContainer width="100%" height={300}>
           <BarChart data={entries} margin={{ top: 22, right: 16, bottom: 18, left: 0 }}>
@@ -4484,7 +4514,7 @@ function MonthBarChart({ title, data }) {
   const total = entries.reduce((sum, item) => sum + item.value, 0);
 
   return (
-    <ChartCard title={title} icon="▣" totalLabel={`Total: ${total} activitats`}>
+    <ChartCard title={title} icon="▣" totalLabel={`Total: ${formatCount(total)} activitats`}>
       <div className="chartBody">
         <ResponsiveContainer width="100%" height={300}>
           <BarChart data={entries} margin={{ top: 22, right: 16, bottom: 18, left: 0 }}>
@@ -4524,7 +4554,7 @@ function KpiCardClean({ label, value }) {
   return (
     <div className="kpiCard clean">
       <div>
-        <div className="kpiValue">{value}</div>
+        <div className="kpiValue">{formatCount(value)}</div>
         <div className="kpiLabel">{label}</div>
       </div>
     </div>
@@ -4537,7 +4567,7 @@ function CompactRankList({ title, data, icon = "≡", totalLabel = "" }) {
   const total = entries.reduce((sum, item) => sum + item.value, 0);
 
   return (
-    <ChartCard title={title} icon={icon} totalLabel={totalLabel || `Total: ${total}`}>
+    <ChartCard title={title} icon={icon} totalLabel={totalLabel || `Total: ${formatCount(total)}`}>
       <div className="compactRankList">
         {entries.map((item) => (
           <div className="compactRankRow" key={item.name}>
@@ -4591,7 +4621,7 @@ function DistrictOriginMap({ title, data }) {
   const max = Math.max(...districts.map(([name]) => getValue(name)), 1);
 
   return (
-    <ChartCard title={title} icon="⌖" totalLabel={`Total: ${total} inscripcions`}>
+    <ChartCard title={title} icon="⌖" totalLabel={`Total: ${formatCount(total)} inscripcions`}>
       <div className="districtOriginMap">
         {districts.map(([name, short], index) => {
           const value = getValue(name);
@@ -4778,7 +4808,7 @@ function InscripcionsView({ inscripcions }) {
             placeholder="Buscar per activitat, nom, procedència, ciutat, districte..."
           />
           <div className="resultsCounter">
-            <strong>{filtered.length}</strong>
+            <strong>{formatCount(filtered.length)}</strong>
             <span>{filtered.length === 1 ? "inscripció" : "inscripcions"}</span>
           </div>
         </div>
@@ -7994,6 +8024,10 @@ function TempsCapitalitatView({ rows, inscripcions = [], apiSpaces = [] }) {
   const totalDays = Math.max(1, dateDiffDays(startDate, endDate));
   const elapsedDays = Math.max(0, Math.min(totalDays, dateDiffDays(startDate, today)));
   const countdown = getCountdownParts(countdownTarget, now);
+  const cycleClosed = countdown.totalSeconds === 0;
+  const daysSinceClose = cycleClosed
+    ? Math.max(0, Math.floor((now.getTime() - new Date(countdownTarget).getTime()) / 86400000))
+    : 0;
   const progress = Math.max(0, Math.min(100, Math.round((elapsedDays / totalDays) * 100)));
 
   const completedRows = rows.filter((row) => isValidDateString(row.dataInici) && row.dataInici < today);
@@ -8118,11 +8152,17 @@ function TempsCapitalitatView({ rows, inscripcions = [], apiSpaces = [] }) {
         onClick={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
           activateMessage(
-            {
-              title: "Mode compte enrere activat.",
-              text: `${countdown.days} dies, ${pad2(countdown.hours)} hores, ${pad2(countdown.minutes)} minuts i ${pad2(countdown.seconds)} segons fins a Santa Llúcia.`,
-              tone: "pink",
-            },
+            cycleClosed
+              ? {
+                  title: "Cicle completat.",
+                  text: "De Santa Eulàlia a Santa Llúcia: la Capitalitat ha tancat el cicle el 13 de desembre.",
+                  tone: "pink",
+                }
+              : {
+                  title: "Mode compte enrere activat.",
+                  text: `${countdown.days} dies, ${pad2(countdown.hours)} hores, ${pad2(countdown.minutes)} minuts i ${pad2(countdown.seconds)} segons fins a Santa Llúcia.`,
+                  tone: "pink",
+                },
             ((event.clientX - rect.left) / rect.width) * 100,
             ((event.clientY - rect.top) / rect.height) * 100
           );
@@ -8139,21 +8179,45 @@ function TempsCapitalitatView({ rows, inscripcions = [], apiSpaces = [] }) {
             className="tempsDaysButton tempsCountdownButton"
             onClick={(event) => {
               event.stopPropagation();
-              activateMessage({
-                title: "Santa Llúcia s’acosta.",
-                text: `${progress}% del cicle recorregut. Queden ${countdown.days} dies, ${pad2(countdown.hours)} hores, ${pad2(countdown.minutes)} minuts i ${pad2(countdown.seconds)} segons.`,
-                tone: "pink",
-              });
+              activateMessage(
+                cycleClosed
+                  ? {
+                      title: "Cicle tancat.",
+                      text: `Santa Llúcia ja ha arribat. Fa ${daysSinceClose} ${daysSinceClose === 1 ? "dia" : "dies"} que es va completar el cicle.`,
+                      tone: "pink",
+                    }
+                  : {
+                      title: "Santa Llúcia s’acosta.",
+                      text: `${progress}% del cicle recorregut. Queden ${countdown.days} dies, ${pad2(countdown.hours)} hores, ${pad2(countdown.minutes)} minuts i ${pad2(countdown.seconds)} segons.`,
+                      tone: "pink",
+                    }
+              );
             }}
           >
-            <span className="countDays">{countdown.days}</span>
-            <span className="countUnits">
-              <span><b>{pad2(countdown.hours)}</b><em>hores</em></span>
-              <span><b>{pad2(countdown.minutes)}</b><em>min</em></span>
-              <span><b>{pad2(countdown.seconds)}</b><em>seg</em></span>
-            </span>
+            {cycleClosed ? (
+              <>
+                <span className="countDays tempsCycleClosed">Cicle tancat</span>
+                <span className="countUnits tempsCycleClosedDate">
+                  <span><b>13</b><em>desembre</em></span>
+                  <span><b>2026</b><em>Santa Llúcia</em></span>
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="countDays">{countdown.days}</span>
+                <span className="countUnits">
+                  <span><b>{pad2(countdown.hours)}</b><em>hores</em></span>
+                  <span><b>{pad2(countdown.minutes)}</b><em>min</em></span>
+                  <span><b>{pad2(countdown.seconds)}</b><em>seg</em></span>
+                </span>
+              </>
+            )}
           </button>
-          <strong>compte enrere fins al 13 de desembre</strong>
+          <strong>
+            {cycleClosed
+              ? "Cicle completat el 13 de desembre de 2026"
+              : "compte enrere fins al 13 de desembre"}
+          </strong>
 
           <div className="tempsV2Progress"><i style={{ width: `${progress}%` }} /></div>
           <div className="tempsV2Dates">
@@ -9388,9 +9452,11 @@ function ParticipacioView({ rows }) {
         ...row,
         ocupacioRate: (row.visitants / row.aforament) * 100,
       }))
-      .sort((a, b) => b.ocupacioRate - a.ocupacioRate)
-      .slice(0, 8);
+      .sort((a, b) => b.ocupacioRate - a.ocupacioRate);
   }, [inscriptionRows]);
+
+  const topOcupacioValida = useMemo(() => topOcupacio.filter((row) => row.ocupacioRate <= 100).slice(0, 8), [topOcupacio]);
+  const ocupacioARevisar = useMemo(() => topOcupacio.filter((row) => row.ocupacioRate > 100), [topOcupacio]);
 
   return (
     <div className="participacioView">
@@ -9482,8 +9548,9 @@ function ParticipacioView({ rows }) {
               <BarChart data={byModalitat} margin={{ top: 18, right: 20, bottom: 18, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="name" tickLine={false} axisLine={false} />
-                <YAxis tickLine={false} axisLine={false} />
-                <Tooltip />
+                <YAxis tickLine={false} axisLine={false} tickFormatter={formatAxisNumber} width={56} />
+                <Tooltip formatter={formatTooltipNumber} />
+                <Legend {...CHART_LEGEND_PROPS} />
                 <Bar dataKey="inscrits" name="Inscrits" fill="#5AA9E6" radius={[8, 8, 0, 0]} />
                 <Bar dataKey="visitants" name="Visitants" fill="#FFE45E" radius={[8, 8, 0, 0]} />
               </BarChart>
@@ -9494,11 +9561,11 @@ function ParticipacioView({ rows }) {
         <ChartCard title="Visitants per districte" icon="▰" totalLabel="Top districtes">
           <div className="participacioChartBody">
             <ResponsiveContainer width="100%" height={340}>
-              <BarChart data={byDistrict} layout="vertical" margin={{ top: 12, right: 28, bottom: 10, left: 118 }}>
+              <BarChart data={byDistrict} layout="vertical" margin={{ top: 12, right: 28, bottom: 10, left: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                <XAxis type="number" tickLine={false} axisLine={false} />
-                <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={130} />
-                <Tooltip />
+                <XAxis type="number" tickLine={false} axisLine={false} tickFormatter={formatAxisNumber} />
+                <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={150} interval={0} tick={{ fontSize: 12 }} tickFormatter={formatCategoryTick} />
+                <Tooltip formatter={formatTooltipNumber} />
                 <Bar dataKey="visitants" name="Visitants" fill="#FF6392" radius={[0, 8, 8, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -9511,8 +9578,9 @@ function ParticipacioView({ rows }) {
               <BarChart data={byMonth} margin={{ top: 18, right: 20, bottom: 18, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="name" tickLine={false} axisLine={false} />
-                <YAxis tickLine={false} axisLine={false} />
-                <Tooltip />
+                <YAxis tickLine={false} axisLine={false} tickFormatter={formatAxisNumber} width={56} />
+                <Tooltip formatter={formatTooltipNumber} />
+                <Legend {...CHART_LEGEND_PROPS} />
                 <Bar dataKey="inscrits" name="Inscrits" fill="#7FC8F8" radius={[8, 8, 0, 0]} />
                 <Bar dataKey="visitants" name="Visitants" fill="#B9FBC0" radius={[8, 8, 0, 0]} />
               </BarChart>
@@ -9523,11 +9591,11 @@ function ParticipacioView({ rows }) {
         <ChartCard title="Visitants per categoria" icon="◍" totalLabel="Top categories">
           <div className="participacioChartBody">
             <ResponsiveContainer width="100%" height={340}>
-              <BarChart data={byCategory} layout="vertical" margin={{ top: 12, right: 28, bottom: 10, left: 130 }}>
+              <BarChart data={byCategory} layout="vertical" margin={{ top: 12, right: 28, bottom: 10, left: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                <XAxis type="number" tickLine={false} axisLine={false} />
-                <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={145} />
-                <Tooltip />
+                <XAxis type="number" tickLine={false} axisLine={false} tickFormatter={formatAxisNumber} />
+                <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={150} interval={0} tick={{ fontSize: 12 }} tickFormatter={formatCategoryTick} />
+                <Tooltip formatter={formatTooltipNumber} />
                 <Bar dataKey="visitants" name="Visitants" fill="#CDB4DB" radius={[0, 8, 8, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -9558,10 +9626,11 @@ function ParticipacioView({ rows }) {
         <div className="panel participacioPanel">
           <div className="sectionTitle">
             <h3>Millor ocupació</h3>
-            <span>Només activitats amb aforament i visitants</span>
+            <span>Fins al 100% d'aforament</span>
           </div>
           <div className="participacioRanking">
-            {topOcupacio.map((row, index) => (
+            {topOcupacioValida.length === 0 && <div className="liveEmpty">No hi ha activitats amb aforament i visitants per a aquests filtres.</div>}
+            {topOcupacioValida.map((row, index) => (
               <div className="participacioRankingRow" key={`${row.idIntern}-ocupacio-${index}`}>
                 <b>{index + 1}</b>
                 <div>
@@ -9572,6 +9641,24 @@ function ParticipacioView({ rows }) {
               </div>
             ))}
           </div>
+          {ocupacioARevisar.length > 0 && (
+            <div className="ocupacioReview">
+              <div className="ocupacioReviewHead">
+                <strong>⚠ {ocupacioARevisar.length} {ocupacioARevisar.length === 1 ? "activitat" : "activitats"} per sobre del 100%</strong>
+                <span>Més visitants que aforament: probablement l'aforament no és correcte. Cal revisar-ho al full.</span>
+              </div>
+              <ul>
+                {ocupacioARevisar.slice(0, 6).map((row, index) => (
+                  <li key={`${row.idIntern}-revisar-${index}`}>
+                    <span>{row.idIntern || row.idWeb || row.id}</span>
+                    <b>{row.titol || "Sense títol"}</b>
+                    <em>{formatParticipationNumber(row.visitants)} / {formatParticipationNumber(row.aforament)} · {formatParticipationPercent(row.ocupacioRate)}</em>
+                  </li>
+                ))}
+              </ul>
+              {ocupacioARevisar.length > 6 && <small>I {ocupacioARevisar.length - 6} més a la taula de detall.</small>}
+            </div>
+          )}
         </div>
       </div>
 
@@ -16218,6 +16305,95 @@ body, button, input, select, textarea { font-family: Montserrat, Arial, sans-ser
   color: #fff !important;
   border-color: rgba(255,255,255,.28) !important;
   white-space: nowrap;
+}
+
+
+/* ===== Fase 3 · Acabats ===== */
+.tempsCountdownButton .countDays.tempsCycleClosed {
+  font-size: clamp(44px, 6vw, 84px) !important;
+  line-height: .95 !important;
+  letter-spacing: -0.05em;
+  white-space: nowrap;
+}
+
+.ocupacioReview {
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: 16px;
+  background: #fff7e0;
+  border: 1px solid #f3dc8c;
+  display: grid;
+  gap: 10px;
+}
+
+.ocupacioReviewHead {
+  display: grid;
+  gap: 4px;
+}
+
+.ocupacioReviewHead strong {
+  font-size: 14px;
+  color: #6b5200;
+}
+
+.ocupacioReviewHead span,
+.ocupacioReview small {
+  font-size: 12.5px;
+  color: #7a6a3a;
+  font-weight: 600;
+}
+
+.ocupacioReview ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.ocupacioReview li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 12.5px;
+}
+
+.ocupacioReview li span {
+  font-weight: 800;
+  color: #7a6a3a;
+}
+
+.ocupacioReview li b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ocupacioReview li em {
+  font-style: normal;
+  font-weight: 800;
+  color: #6b5200;
+  white-space: nowrap;
+}
+
+
+.app > .content {
+  min-width: 0;
+}
+
+.participacioTableWrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+
+.participacioView {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.participacioView > * {
+  min-width: 0;
 }
 
 `;
