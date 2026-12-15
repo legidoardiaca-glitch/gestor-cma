@@ -460,8 +460,21 @@ async function fetchPublishedCsv(url, label, attempts = 4) {
 
   for (let attempt = 0; attempt < attempts; attempt++) {
     const separator = url.includes("?") ? "&" : "?";
-    const response = await fetch(`${url}${separator}_=${Date.now()}`, { cache: "no-store" });
-    if (!response.ok) throw new Error(`Error carregant ${label}: ${response.status}`);
+    let response;
+    try {
+      response = await fetch(`${url}${separator}_=${Date.now()}`, { cache: "no-store" });
+    } catch (error) {
+      if (attempt === attempts - 1) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+      continue;
+    }
+    if (!response.ok) {
+      if (response.status >= 500 && attempt < attempts - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+        continue;
+      }
+      throw new Error(`Error carregant ${label}: ${response.status}`);
+    }
     lastText = await response.text();
     if (!SHEET_LOADING_PATTERN.test(lastText)) return lastText;
     await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
@@ -471,16 +484,51 @@ async function fetchPublishedCsv(url, label, attempts = 4) {
 }
 
 async function loadParticipacioOficial() {
-  const [resumText, propostaText] = await Promise.all([
-    fetchPublishedCsv(PARTICIPACIO_RESUM_CSV_URL, "PARTICIPACIÓ"),
-    fetchPublishedCsv(PARTICIPACIO_PROPOSTA_CSV_URL, "PARTICIPACIÓ PER PROPOSTA"),
-  ]);
-  const resum = parseParticipacioResum(parseCsvMatrix(resumText));
-  const propostes = parseCsv(propostaText)
-    .map(normalizeParticipacioProposta)
-    .filter((row) => row.id || row.titol);
+  let resumText = "";
+  let propostaText = "";
+  const errors = [];
 
-  return { resum, propostes };
+  // 1) Servidor de Vercel (amb reintents i memòria cau)
+  try {
+    const response = await fetch("/api/participacio-oficial", { cache: "no-store" });
+    if (response.ok || response.status === 502) {
+      const payload = await response.json();
+      resumText = payload.resum || "";
+      propostaText = payload.proposta || "";
+      if (payload.errors?.resum) errors.push(`PARTICIPACIÓ: ${payload.errors.resum}`);
+      if (payload.errors?.proposta) errors.push(`PARTICIPACIÓ PER PROPOSTA: ${payload.errors.proposta}`);
+    }
+  } catch (error) {
+    console.warn("Servidor de participació oficial no disponible", error);
+  }
+
+  // 2) Lectura directa del full per al que hagi faltat
+  const [resumDirect, propostaDirect] = await Promise.allSettled([
+    resumText ? Promise.resolve(resumText) : fetchPublishedCsv(PARTICIPACIO_RESUM_CSV_URL, "PARTICIPACIÓ"),
+    propostaText ? Promise.resolve(propostaText) : fetchPublishedCsv(PARTICIPACIO_PROPOSTA_CSV_URL, "PARTICIPACIÓ PER PROPOSTA"),
+  ]);
+
+  if (resumDirect.status === "fulfilled") resumText = resumDirect.value;
+  if (propostaDirect.status === "fulfilled") propostaText = propostaDirect.value;
+
+  if (!resumText && !propostaText) {
+    throw new Error(errors.join(" · ") || "El full de Capitalitat no respon");
+  }
+
+  const resum = resumText ? parseParticipacioResum(parseCsvMatrix(resumText)) : null;
+  const propostes = propostaText
+    ? parseCsv(propostaText).map(normalizeParticipacioProposta).filter((row) => row.id || row.titol)
+    : [];
+
+  return {
+    resum,
+    propostes,
+    warning: !resumText
+      ? "No s'ha pogut llegir la pestanya PARTICIPACIÓ (xifres generals)."
+      : !propostaText
+        ? "No s'ha pogut llegir la pestanya PARTICIPACIÓ PER PROPOSTA (rànquing i formularis)."
+        : "",
+  };
 }
 
 function normalizeBool(value) {
@@ -9503,7 +9551,9 @@ function ParticipacioOficialPanel({ oficial }) {
     );
   }
 
-  const { resum, propostes } = oficial.data;
+  const { propostes, warning } = oficial.data;
+  const hasResum = Boolean(oficial.data.resum);
+  const resum = oficial.data.resum || { total: 0, propostesAmbDades: 0, propostesSenseDades: 0, propostesTotal: 0, propostesPendents: 0, origen: [], formats: [], revisar: [] };
   const ranking = [...propostes].filter((row) => row.xifra > 0).sort((a, b) => b.xifra - a.xifra);
   const visibleRanking = showAll ? ranking.slice(0, 50) : ranking.slice(0, 10);
   const criteriCount = propostes.reduce((acc, row) => {
@@ -9525,6 +9575,9 @@ function ParticipacioOficialPanel({ oficial }) {
         </div>
       </div>
 
+      {warning && <div className="notice">⚠ {warning} Es tornarà a provar en recarregar la pàgina.</div>}
+
+      {hasResum && (
       <div className="participacioOficialKpis">
         <div className="oficialKpi main">
           <span>Participació total</span>
@@ -9547,7 +9600,9 @@ function ParticipacioOficialPanel({ oficial }) {
           <small>inscripcions i formulari no quadren</small>
         </div>
       </div>
+      )}
 
+      {hasResum && (
       <div className="participacioOficialGrid">
         <div className="oficialCard">
           <h3>Segons l'origen de la dada</h3>
@@ -9573,7 +9628,9 @@ function ParticipacioOficialPanel({ oficial }) {
           </div>
         </div>
       </div>
+      )}
 
+      {propostes.length > 0 && (
       <div className="oficialCard">
         <div className="oficialRankingHead">
           <h3>Propostes amb més participació <small>xifra que compta</small></h3>
@@ -9602,6 +9659,7 @@ function ParticipacioOficialPanel({ oficial }) {
           </button>
         )}
       </div>
+      )}
 
       {resum.revisar.length > 0 && (
         <div className="ocupacioReview">
