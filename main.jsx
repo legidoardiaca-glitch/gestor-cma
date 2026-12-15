@@ -3521,7 +3521,7 @@ function getNowMinutes() {
 }
 
 
-function Barcelona2026Welcome({ rows }) {
+function Barcelona2026Welcome({ rows, compact = false }) {
   const today = toLocalISODate(new Date());
   const nowMinutes = getNowMinutes();
 
@@ -3556,6 +3556,25 @@ function Barcelona2026Welcome({ rows }) {
   const nextText = nextActivity
     ? `${nextActivity.horaInici || "—"} · ${nextActivity.titolWeb || nextActivity.titol || "Pròxima activitat"}`
     : "No hi ha pròximes activitats amb data.";
+
+  if (compact) {
+    return (
+      <section className="dashboardGreeting" aria-label="Resum d'avui">
+        <div className="dashboardGreetingMain">
+          <strong>{greeting}!</strong>
+          <span>
+            Avui hi ha <b>{todayRows.length}</b> activitats en <b>{uniqueCount(todayRows, "districte")}</b> districtes
+            i <b>{uniqueCount(todayRows, "espai")}</b> espais.
+          </span>
+        </div>
+        <div className="dashboardGreetingNext">
+          <span>Pròxima</span>
+          <b>{nextText}</b>
+          {nextActivity && <small>{nextActivity.espai || "Sense espai"}</small>}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="barcelona2026Welcome">
@@ -3739,6 +3758,11 @@ function DashboardView({ rows, inscripcions = [] }) {
   const [districtFilter, setDistrictFilter] = useState("all");
   const [managerFilter, setManagerFilter] = useState("all");
   const [modalitatFilter, setModalitatFilter] = useState("all");
+  const [dashboardTab, setDashboardTab] = useState("resum");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const activeFilterCount = [monthFilter, categoryFilter, districtFilter, managerFilter, modalitatFilter].filter(
+    (value) => value !== "all"
+  ).length;
 
   const todayLabel = new Date().toLocaleDateString("ca-ES", {
     weekday: "long",
@@ -3914,6 +3938,8 @@ function DashboardView({ rows, inscripcions = [] }) {
         </div>
       </Top>
 
+      <Barcelona2026Welcome rows={filteredRows} compact />
+
       <div className="dashboardFilterPanel">
         <div className="dashboardDateInputs">
           <label>
@@ -3926,6 +3952,7 @@ function DashboardView({ rows, inscripcions = [] }) {
           </label>
         </div>
 
+        {filtersOpen && (
         <div className="dashboardSelectFilters">
           <label>
             <span>Mes</span>
@@ -3979,15 +4006,24 @@ function DashboardView({ rows, inscripcions = [] }) {
             </select>
           </label>
 
+        </div>
+        )}
+
+        <div className="dashboardFilterActions">
+          <button
+            type="button"
+            className={`dashboardFilterToggle ${filtersOpen ? "open" : ""}`}
+            onClick={() => setFiltersOpen((open) => !open)}
+            aria-expanded={filtersOpen}
+          >
+            {filtersOpen ? "Amagar filtres" : "Més filtres"}
+            {activeFilterCount > 0 && <span>{activeFilterCount}</span>}
+          </button>
           <button className="resetDashboardFilters" type="button" onClick={resetFilters}>
-            Reiniciar filtres
+            Reiniciar
           </button>
         </div>
       </div>
-
-      <Barcelona2026Welcome rows={filteredRows} />
-
-      <BarcelonaLivePanel rows={filteredRows} inscripcions={filteredInscripcions} />
 
       <div className="stats dashboardStats">
         <KpiCard icon="🎟️" tone="blue" label="Passis" value={filteredRows.length} />
@@ -3997,14 +4033,65 @@ function DashboardView({ rows, inscripcions = [] }) {
         <KpiCard icon="👥" tone="peach" label="Inscripcions" value={filteredInscripcions.length} />
       </div>
 
-      <div className="dashboardChartsGrid">
-        <TypeDonut title="Activitats per tipologia" data={categoryData} />
-        <DistrictBars title="Activitats per districte" data={districtData} />
-        <ManagerBars title="Activitats per encarregada" data={managerData} />
-        <MonthBarChart title="Activitats per mes · 2026" data={monthData} />
+      <div className="dashboardTabs noExport" role="tablist" aria-label="Seccions del dashboard">
+        {[
+          ["resum", "Resum"],
+          ["avui", "Avui"],
+          ["territori", "Territori i espais"],
+          ["public", "Públic"],
+          ["control", "Control de dades", rowsWithoutMonth2026.length],
+        ].map(([id, label, count]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={dashboardTab === id}
+            className={dashboardTab === id ? "active" : ""}
+            onClick={() => setDashboardTab(id)}
+          >
+            {label}
+            {count > 0 && <span>{count}</span>}
+          </button>
+        ))}
       </div>
 
-      {rowsWithoutMonth2026.length > 0 && (
+      {dashboardTab === "resum" && (
+        <div className="dashboardChartsGrid">
+          <TypeDonut title="Activitats per tipologia" data={categoryData} />
+          <DistrictBars title="Activitats per districte" data={districtData} />
+          <ManagerBars title="Activitats per encarregada" data={managerData} />
+          <MonthBarChart title="Activitats per mes · 2026" data={monthData} />
+        </div>
+      )}
+
+      {dashboardTab === "avui" && (
+        <BarcelonaLivePanel rows={filteredRows} inscripcions={filteredInscripcions} />
+      )}
+
+      {dashboardTab === "territori" && (
+        <div className="dashboardChartsGrid dashboardExtraGrid">
+          <DistrictActivityGap title="Districtes amb més activitat i menys inscripció" data={districtComparison} />
+          <CompactRankList title="Top 10 espais amb més passis" data={countBy(filteredRows, "espai")} icon="🏛️" totalLabel="Top 10 espais" />
+          <CompactRankList title="Top 10 categories amb més pes" data={categoryData} icon="◔" totalLabel="Top 10 categories" />
+        </div>
+      )}
+
+      {dashboardTab === "public" && (
+        <div className="dashboardChartsGrid dashboardExtraGrid">
+          <MonthActivityInscriptionChart
+            title="Activitats vs inscripcions per mes"
+            activitiesData={monthData}
+            inscriptionsData={inscriptionsByMonth}
+          />
+          <CompactRankList title="Top 10 activitats amb més inscripcions" data={topActivityInscriptions} icon="👥" totalLabel="Top 10 activitats" />
+        </div>
+      )}
+
+      {dashboardTab === "control" && rowsWithoutMonth2026.length === 0 && (
+        <div className="dashboardEmptyTab">Totes les activitats tenen una data vàlida dins de 2026. No hi ha res a revisar.</div>
+      )}
+
+      {dashboardTab === "control" && rowsWithoutMonth2026.length > 0 && (
         <section className="dashboardAuditPanel">
           <div className="dashboardAuditHead">
             <div>
@@ -4045,18 +4132,6 @@ function DashboardView({ rows, inscripcions = [] }) {
           </div>
         </section>
       )}
-
-      <div className="dashboardChartsGrid dashboardExtraGrid">
-        <MonthActivityInscriptionChart
-          title="Activitats vs inscripcions per mes"
-          activitiesData={monthData}
-          inscriptionsData={inscriptionsByMonth}
-        />
-        <DistrictActivityGap title="Districtes amb més activitat i menys inscripció" data={districtComparison} />
-        <CompactRankList title="Top 10 espais amb més passis" data={countBy(filteredRows, "espai")} icon="🏛️" totalLabel="Top 10 espais" />
-        <CompactRankList title="Top 10 activitats amb més inscripcions" data={topActivityInscriptions} icon="👥" totalLabel="Top 10 activitats" />
-        <CompactRankList title="Top 10 categories amb més pes" data={categoryData} icon="◔" totalLabel="Top 10 categories" />
-      </div>
     </div>
   );
 }
@@ -15927,6 +16002,222 @@ body, button, input, select, textarea { font-family: Montserrat, Arial, sans-ser
     grid-template-columns: 1fr;
     justify-items: center;
   }
+}
+
+
+/* ===== Fase 2 · Dashboard: salutació compacta, filtres plegables i pestanyes ===== */
+.dashboardGreeting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin: -6px 0 18px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: linear-gradient(120deg, rgba(127,200,248,.20), rgba(255,99,146,.10));
+  border: 1px solid rgba(17,17,17,.06);
+}
+
+.dashboardGreetingMain {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  color: #3b3934;
+}
+
+.dashboardGreetingMain strong {
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: #111;
+}
+
+.dashboardGreetingNext {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 13px;
+}
+
+.dashboardGreetingNext span {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #77736c;
+}
+
+.dashboardGreetingNext b {
+  font-weight: 850;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 460px;
+}
+
+.dashboardGreetingNext small {
+  color: #77736c;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.app .dashboardFilterPanel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  margin-bottom: 18px;
+}
+
+.app .dashboardFilterPanel .dashboardDateInputs input,
+.app .dashboardFilterPanel .dashboardSelectFilters select {
+  padding: 8px 10px;
+  border-radius: 11px;
+  font-size: 13px;
+  min-width: 150px;
+}
+
+.app .dashboardFilterPanel .dashboardSelectFilters {
+  order: 3;
+  flex-basis: 100%;
+  padding-top: 12px;
+  border-top: 1px solid #efede9;
+}
+
+.dashboardFilterActions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.dashboardFilterToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #e3e0da;
+  background: #fff;
+  border-radius: 11px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 850;
+  cursor: pointer;
+}
+
+.dashboardFilterToggle:hover,
+.dashboardFilterToggle.open {
+  background: #f3f2ef;
+}
+
+.dashboardFilterToggle span {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #111;
+  color: #fff;
+  font-size: 11px;
+  display: inline-grid;
+  place-items: center;
+}
+
+.app .dashboardFilterPanel .resetDashboardFilters {
+  padding: 8px 12px;
+  border-radius: 11px;
+  font-size: 13px;
+  background: transparent;
+  color: #111;
+  border-color: #e3e0da;
+}
+
+.app .dashboardFilterPanel .resetDashboardFilters:hover {
+  background: #111;
+  color: #fff;
+  border-color: #111;
+}
+
+.dashboardTabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin: 6px 0 18px;
+  padding: 4px;
+  width: fit-content;
+  max-width: 100%;
+  background: #ecebe7;
+  border-radius: 14px;
+}
+
+.dashboardTabs button {
+  border: 0;
+  background: transparent;
+  border-radius: 11px;
+  padding: 9px 16px;
+  font-size: 13.5px;
+  font-weight: 850;
+  color: #5d5a55;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dashboardTabs button:hover {
+  color: #111;
+}
+
+.dashboardTabs button.active {
+  background: #fff;
+  color: #111;
+  box-shadow: 0 1px 4px rgba(17,17,17,.12);
+}
+
+.dashboardTabs button span {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #ff6392;
+  color: #fff;
+  font-size: 11px;
+  display: inline-grid;
+  place-items: center;
+}
+
+.dashboardEmptyTab {
+  padding: 28px;
+  border-radius: 20px;
+  background: #fff;
+  border: 1px dashed #d9d6d0;
+  color: #5d5a55;
+  font-weight: 700;
+}
+
+
+.dashboardChartsGrid .inscriptionsDonutLegend .donutLegendStats {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.dashboardChartsGrid .inscriptionsDonutLegend .donutLegendStats em {
+  font-style: normal;
+  font-weight: 700;
+  color: #77736c;
+}
+
+.liveBlock.featured .liveBlockHeader .badge {
+  background: rgba(255,255,255,.16) !important;
+  color: #fff !important;
+  border-color: rgba(255,255,255,.28) !important;
+  white-space: nowrap;
 }
 
 `;
