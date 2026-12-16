@@ -6094,6 +6094,1084 @@ function ClippingView() {
 }
 
 
+// ===== Mode presentació · resultats de la Capitalitat =====
+
+const PRES_TONES = ["#5AA9E6", "#FF6392", "#CDB4DB", "#7FD1AE", "#FFD45E", "#A2D2FF", "#F9A8C9", "#B9FBC0"];
+
+function usePrefersReducedMotion() {
+  const [reduced, setReduced] = useState(() => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  useEffect(() => {
+    const query = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (!query) return undefined;
+    const update = () => setReduced(query.matches);
+    query.addEventListener?.("change", update);
+    return () => query.removeEventListener?.("change", update);
+  }, []);
+  return reduced;
+}
+
+/** Xifra que compta des de 0 fins al valor quan apareix la diapositiva. */
+function PresCount({ value, format = (number) => Math.round(number).toLocaleString("ca-ES"), duration = 1600, delay = 0 }) {
+  const reduced = usePrefersReducedMotion();
+  const [shown, setShown] = useState(reduced ? value : 0);
+  useEffect(() => {
+    if (reduced || !Number.isFinite(value)) {
+      setShown(value);
+      return undefined;
+    }
+    let frame = 0;
+    let start = 0;
+    const timer = setTimeout(() => {
+      const step = (now) => {
+        if (!start) start = now;
+        const progress = Math.min(1, (now - start) / duration);
+        setShown(value * (1 - Math.pow(1 - progress, 4)));
+        if (progress < 1) frame = requestAnimationFrame(step);
+      };
+      frame = requestAnimationFrame(step);
+    }, delay);
+    return () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+    };
+  }, [value, duration, delay, reduced]);
+  return <>{format(shown)}</>;
+}
+
+function presEuros(value) {
+  if (value >= 1_000_000) return `${(Math.round(value / 100_000) / 10).toLocaleString("ca-ES")} M€`;
+  return `${Math.round(value).toLocaleString("ca-ES")} €`;
+}
+
+function presCompact(value) {
+  if (value >= 1_000_000_000) return `${Math.round(value / 1_000_000).toLocaleString("ca-ES")} M`;
+  if (value >= 1_000_000) return `${(Math.round(value / 100_000) / 10).toLocaleString("ca-ES")} M`;
+  if (value >= 100_000) return `${Math.round(value / 1000).toLocaleString("ca-ES")} mil`;
+  return Math.round(value).toLocaleString("ca-ES");
+}
+
+/** Barres horitzontals que creixen una darrere l'altra; clicables si hi ha onSelect. */
+function PresBars({ items, limit = 8, tone, selected = "", onSelect, format = (value) => value.toLocaleString("ca-ES"), showShare = true }) {
+  const visible = items.slice(0, limit);
+  const max = Math.max(...visible.map((item) => item.value), 1);
+  const total = items.reduce((sum, item) => sum + item.value, 0) || 1;
+  return (
+    <div className="presBars">
+      {visible.map((item, index) => {
+        const isSelected = selected && selected === item.key;
+        const color = tone || PRES_TONES[index % PRES_TONES.length];
+        const Tag = onSelect ? "button" : "div";
+        return (
+          <Tag
+            key={item.key}
+            type={onSelect ? "button" : undefined}
+            className={`presBar ${isSelected ? "selected" : ""} ${selected && !isSelected ? "dimmed" : ""}`}
+            style={{ "--d": `${180 + index * 90}ms`, "--c": color }}
+            onClick={onSelect ? () => onSelect(isSelected ? "" : item.key) : undefined}
+          >
+            <span className="presBarLabel">{item.label || item.key}</span>
+            <span className="presBarValue">
+              {format(item.value)}
+              {showShare && <small>{Math.round((item.value / total) * 100)}%</small>}
+            </span>
+            <span className="presBarTrack"><i style={{ "--w": `${Math.max(1.5, (item.value / max) * 100)}%` }} /></span>
+          </Tag>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Columnes verticals (evolució temporal) amb el valor en passar-hi per sobre. */
+function PresColumns({ items, format = (value) => value.toLocaleString("ca-ES"), tone = "#5AA9E6" }) {
+  const [hover, setHover] = useState(null);
+  const max = Math.max(...items.map((item) => item.value), 1);
+  const peak = items.reduce((best, item) => (item.value > (best?.value ?? -1) ? item : best), null);
+  return (
+    <div className="presColumns" onMouseLeave={() => setHover(null)}>
+      {items.map((item, index) => (
+        <button
+          type="button"
+          key={item.key}
+          className={`presColumn ${hover === item.key ? "hover" : ""} ${peak?.key === item.key ? "peak" : ""}`}
+          style={{ "--d": `${200 + index * 70}ms`, "--h": `${Math.max(2, (item.value / max) * 100)}%`, "--c": tone }}
+          onMouseEnter={() => setHover(item.key)}
+          onFocus={() => setHover(item.key)}
+        >
+          <span className="presColumnValue">{format(item.value)}</span>
+          <span className="presColumnBar"><i /></span>
+          <span className="presColumnLabel">{item.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function presColorScale(ratio) {
+  const stops = [[236, 245, 252], [162, 210, 255], [90, 169, 230], [31, 120, 183], [17, 52, 96]];
+  const position = Math.min(0.999, Math.max(0, ratio)) * (stops.length - 1);
+  const index = Math.floor(position);
+  const t = position - index;
+  const a = stops[index];
+  const b = stops[index + 1];
+  return `rgb(${a.map((value, i) => Math.round(value + (b[i] - value) * t)).join(",")})`;
+}
+
+/** Mapa de districtes: s'acoloreix districte a districte; clicar-ne un l'escull. */
+function PresDistrictMap({ values, selected, onSelect, label = "activitats" }) {
+  const containerRef = useRef(null);
+  const mapRef = useRef(null);
+  const layersRef = useRef({});
+  const selectedRef = useRef(selected);
+  const [geo, setGeo] = useState(null);
+  const [mapError, setMapError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([loadLeafletAssets(), fetch("/data/geo/districtes-bcn.json").then((response) => response.json())])
+      .then(([L, geojson]) => {
+        if (cancelled || !containerRef.current || mapRef.current) return;
+        const map = L.map(containerRef.current, { zoomControl: false, scrollWheelZoom: false, attributionControl: true, zoomSnap: 0.25 });
+        const base = getMapBaseLayer("positron");
+        L.tileLayer(base.url, { attribution: base.attribution, maxZoom: 18, maxNativeZoom: base.maxNativeZoom || 18 }).addTo(map);
+        L.control.zoom({ position: "bottomright" }).addTo(map);
+        const bounds = L.geoJSON(geojson).getBounds();
+        map.fitBounds(bounds, { padding: [20, 20] });
+        mapRef.current = map;
+        setTimeout(() => map.invalidateSize(), 400);
+        setGeo(geojson);
+      })
+      .catch((error) => setMapError(error.message || String(error)));
+    return () => {
+      cancelled = true;
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+      }
+    };
+  }, []);
+
+  // Dibuixa els districtes un per un (efecte d'entrada).
+  useEffect(() => {
+    const map = mapRef.current;
+    const L = window.L;
+    if (!geo || !map || !L) return undefined;
+    const max = Math.max(...Object.values(values), 1);
+    const timers = [];
+    Object.values(layersRef.current).forEach((layer) => layer.remove());
+    layersRef.current = {};
+    geo.features
+      .slice()
+      .sort((a, b) => (values[b.properties.codi] || 0) - (values[a.properties.codi] || 0))
+      .forEach((feature, index) => {
+        const codi = feature.properties.codi;
+        const value = values[codi] || 0;
+        const layer = L.geoJSON(feature, {
+          style: { color: "#fff", weight: 2, fillColor: presColorScale(Math.sqrt(value / max)), fillOpacity: 0 },
+        });
+        layer.bindTooltip(`<strong>${feature.properties.nom}</strong><br>${value.toLocaleString("ca-ES")} ${label}`, { sticky: true, className: "presTooltip" });
+        layer.on("click", () => onSelect((current) => (current === codi ? "" : codi)));
+        layer.on("mouseover", (event) => event.target.setStyle({ weight: 4, color: "#111" }));
+        layer.on("mouseout", (event) => event.target.setStyle({ weight: selectedRef.current === codi ? 4 : 2, color: selectedRef.current === codi ? "#111" : "#fff" }));
+        layer.addTo(map);
+        layersRef.current[codi] = layer;
+        timers.push(setTimeout(() => {
+          let opacity = 0;
+          const fade = () => {
+            opacity = Math.min(0.88, opacity + 0.08);
+            layer.setStyle({ fillOpacity: opacity });
+            if (opacity < 0.88) timers.push(setTimeout(fade, 24));
+          };
+          fade();
+        }, 250 + index * 140));
+      });
+    return () => timers.forEach(clearTimeout);
+  }, [geo, values, label, onSelect]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!geo || !map) return;
+    selectedRef.current = selected;
+    geo.features.forEach((feature) => {
+      const codi = feature.properties.codi;
+      const layer = layersRef.current[codi];
+      if (!layer) return;
+      const isSelected = selected === codi;
+      layer.setStyle({ weight: isSelected ? 4 : 2, color: isSelected ? "#111" : "#fff" });
+      if (isSelected) {
+        layer.bringToFront();
+        map.flyToBounds(layer.getBounds(), { padding: [90, 90], duration: 0.8, maxZoom: 13.5 });
+      }
+    });
+    if (!selected) {
+      const all = window.L?.geoJSON(geo);
+      if (all) map.flyToBounds(all.getBounds(), { padding: [20, 20], duration: 0.8 });
+    }
+  }, [selected, geo]);
+
+  return (
+    <div className="presMap">
+      <div ref={containerRef} className="presMapCanvas" />
+      {mapError && <div className="presMapError">No s'ha pogut carregar el mapa: {mapError}</div>}
+    </div>
+  );
+}
+
+/** Mapa d'espais: els punts cauen un darrere l'altre; mida segons les activitats. */
+function PresSpacesMap({ spaces, focus, onFocus }) {
+  const containerRef = useRef(null);
+  const mapRef = useRef(null);
+  const markersRef = useRef({});
+  const [ready, setReady] = useState(false);
+  const [mapError, setMapError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    loadLeafletAssets()
+      .then((L) => {
+        if (cancelled || !containerRef.current || mapRef.current) return;
+        const map = L.map(containerRef.current, { zoomControl: false, scrollWheelZoom: false, zoomSnap: 0.25 });
+        const base = getMapBaseLayer("positron");
+        L.tileLayer(base.url, { attribution: base.attribution, maxZoom: 18, maxNativeZoom: base.maxNativeZoom || 18 }).addTo(map);
+        L.control.zoom({ position: "bottomright" }).addTo(map);
+        map.setView([41.395, 2.165], 12.5);
+        mapRef.current = map;
+        setTimeout(() => map.invalidateSize(), 400);
+        setReady(true);
+      })
+      .catch((error) => setMapError(error.message || String(error)));
+    return () => {
+      cancelled = true;
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const L = window.L;
+    if (!ready || !map || !L) return undefined;
+    const timers = [];
+    Object.values(markersRef.current).forEach((marker) => marker.remove());
+    markersRef.current = {};
+    const max = Math.max(...spaces.map((space) => space.value), 1);
+    const sorted = spaces.slice().sort((a, b) => a.value - b.value);
+    sorted.forEach((space, index) => {
+      const radius = 4 + Math.sqrt(space.value / max) * 24;
+      const marker = L.circleMarker([space.lat, space.lon], {
+        radius: 0,
+        color: "#fff",
+        weight: 1.5,
+        fillColor: space.value >= max * 0.3 ? "#FF6392" : "#5AA9E6",
+        fillOpacity: 0.78,
+      });
+      marker.bindTooltip(`<strong>${space.name}</strong><br>${space.value.toLocaleString("ca-ES")} activitats${space.districte ? `<br>${space.districte}` : ""}`, { className: "presTooltip" });
+      marker.on("click", () => onFocus(space.key));
+      marker.addTo(map);
+      markersRef.current[space.key] = marker;
+      timers.push(setTimeout(() => {
+        let r = 0;
+        const grow = () => {
+          r = Math.min(radius, r + radius / 6);
+          marker.setRadius(r);
+          if (r < radius) timers.push(setTimeout(grow, 22));
+        };
+        grow();
+      }, 200 + Math.min(index * 12, 1800)));
+    });
+    return () => timers.forEach(clearTimeout);
+  }, [ready, spaces, onFocus]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    Object.entries(markersRef.current).forEach(([key, marker]) => {
+      marker.setStyle({ color: key === focus ? "#111" : "#fff", weight: key === focus ? 3.5 : 1.5 });
+    });
+    const marker = markersRef.current[focus];
+    if (marker) {
+      map.flyTo(marker.getLatLng(), 15, { duration: 0.9 });
+      marker.openTooltip();
+    } else {
+      map.flyTo([41.395, 2.165], 12.5, { duration: 0.9 });
+    }
+  }, [focus, ready]);
+
+  return (
+    <div className="presMap">
+      <div ref={containerRef} className="presMapCanvas" />
+      {mapError && <div className="presMapError">No s'ha pogut carregar el mapa: {mapError}</div>}
+    </div>
+  );
+}
+
+const PRES_DISTRICTES = {
+  "01": "Ciutat Vella",
+  "02": "Eixample",
+  "03": "Sants-Montjuïc",
+  "04": "Les Corts",
+  "05": "Sarrià-Sant Gervasi",
+  "06": "Gràcia",
+  "07": "Horta-Guinardó",
+  "08": "Nou Barris",
+  "09": "Sant Andreu",
+  "10": "Sant Martí",
+};
+const PRES_DISTRICT_BY_NAME = Object.fromEntries(Object.entries(PRES_DISTRICTES).map(([codi, nom]) => [normalizeSpaceKey(nom), codi]));
+
+/** Codi oficial del districte (el del mapa) a partir del text del full. */
+function presDistrictCode(value) {
+  const name = normalizeSpaceKey(String(value || "").replace(/^\s*\d+\s*/, ""));
+  return PRES_DISTRICT_BY_NAME[name] || "";
+}
+
+function presTopItems(counts, { exclude = [], labelFor } = {}) {
+  return Object.entries(counts)
+    .filter(([key]) => key && !exclude.includes(key))
+    .map(([key, value]) => ({ key, value, label: labelFor ? labelFor(key) : key }))
+    .sort((a, b) => b.value - a.value);
+}
+
+function presCountBy(rows, getKey) {
+  return rows.reduce((acc, row) => {
+    const key = getKey(row);
+    if (key) acc[key] = (acc[key] || 0) + 1;
+    return acc;
+  }, {});
+}
+
+function usePresentationData({ rows, inscripcions, inscripcionsMeta, participacioOficial, apiSpaces }) {
+  return useMemo(() => {
+    const passis = rows || [];
+    const propostes = new Set(passis.map((row) => row.id || String(row.idIntern || "").split("_")[0] || row.titol).filter(Boolean));
+    const espaisSet = new Set(passis.map((row) => normalizeSpaceKey(row.espai)).filter(Boolean));
+
+    const categories = presTopItems(presCountBy(passis, (row) => row.categoria || "Sense categoria"));
+    const monthCounts = presCountBy(passis.filter((row) => isValidDateString(row.dataInici)), (row) => getMonthKey(row.dataInici));
+    const months = Object.keys(monthCounts)
+      .filter((key) => key.startsWith("2026"))
+      .sort()
+      .map((key) => ({
+        key,
+        value: monthCounts[key],
+        label: new Date(`${key}-01T12:00:00`).toLocaleDateString("ca-ES", { month: "short" }).replace(".", ""),
+        long: formatMonth(key),
+      }));
+
+    // Els districtes del full fan servir una numeració pròpia ("11 Ciutat Vella", "01 Eixample"):
+    // es casen amb el mapa pel nom.
+    const districtValues = {};
+    const districtNames = {};
+    let foraBcn = 0;
+    passis.forEach((row) => {
+      const codi = presDistrictCode(row.districte);
+      if (codi) {
+        districtValues[codi] = (districtValues[codi] || 0) + 1;
+        districtNames[codi] = PRES_DISTRICTES[codi];
+      } else {
+        foraBcn += 1;
+      }
+    });
+
+    const spacesByKey = new Map();
+    passis.forEach((row) => {
+      const key = normalizeSpaceKey(row.espai);
+      if (!key) return;
+      if (!spacesByKey.has(key)) spacesByKey.set(key, { key, name: row.espai, value: 0, districte: row.districte, categories: {} });
+      const entry = spacesByKey.get(key);
+      entry.value += 1;
+      entry.categories[row.categoria || "Sense categoria"] = (entry.categories[row.categoria || "Sense categoria"] || 0) + 1;
+    });
+    const spaces = Array.from(spacesByKey.values()).sort((a, b) => b.value - a.value);
+    const mappedSpaces = spaces
+      .map((space) => {
+        const match = findMatchingSpace(space.name, apiSpaces || []);
+        const lat = Number(match?.latitud);
+        const lon = Number(match?.longitud);
+        return Number.isFinite(lat) && Number.isFinite(lon) && lat && lon ? { ...space, lat, lon } : null;
+      })
+      .filter(Boolean);
+
+    const resum = participacioOficial?.data?.resum || null;
+    const participacioStatus = participacioOficial?.status || "loading";
+
+    const confirmades = (inscripcions || []).filter(isInscripcioConfirmada);
+    const persones = new Set(confirmades.map((row) => row.persona).filter((value) => value !== undefined && value !== null && value !== "")).size;
+    const entrades = confirmades.reduce((sum, row) => sum + (Number(row.entrades) || 0), 0);
+    const bcn = confirmades.filter((row) => row.ambit === "Barcelona").length;
+
+    return {
+      passis,
+      propostes: propostes.size,
+      espais: espaisSet.size,
+      categories,
+      months,
+      districtValues,
+      districtNames,
+      foraBcn,
+      spaces,
+      mappedSpaces,
+      spacesLoaded: (apiSpaces || []).length > 0,
+      resum,
+      participacioStatus,
+      inscripcions: confirmades,
+      inscripcionsMeta,
+      persones,
+      entrades,
+      bcnPct: confirmades.length ? (bcn / confirmades.length) * 100 : 0,
+    };
+  }, [rows, inscripcions, inscripcionsMeta, participacioOficial, apiSpaces]);
+}
+
+function useClippingForPresentation() {
+  const [state, setState] = useState({ status: "loading", impacts: [], reculls: [] });
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      loadClippingTable("press_reculls", "id,title,period_start,period_end,total_pages,status,created_at"),
+      loadClippingTable("press_impacts", "id,recull_id,title,media_type,media_name,status,published_at,campaign,territory,language,importance,ave,economic_monthly,ots,amd,audience_monthly,url,created_at"),
+    ])
+      .then(([recullRows, impactRows]) => {
+        if (cancelled) return;
+        const reculls = prepareClippingReculls(recullRows);
+        const impacts = prepareClippingImpacts(impactRows, reculls).filter((row) => row.compta);
+        setState({ status: "ready", impacts, reculls });
+      })
+      .catch((error) => !cancelled && setState({ status: "error", impacts: [], reculls: [], error: error.message || String(error) }));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return state;
+}
+
+/* ---------- Diapositives ---------- */
+
+function PresSlideHead({ index, kicker, title, children }) {
+  return (
+    <header className="presHead presAnim" style={{ "--d": "60ms" }}>
+      <div>
+        <p className="presKicker"><span>{String(index).padStart(2, "0")}</span>{kicker}</p>
+        <h2>{title}</h2>
+      </div>
+      {children}
+    </header>
+  );
+}
+
+function PresCoverSlide({ data, clipping }) {
+  const total = data.resum?.total || 0;
+  const today = new Date().toLocaleDateString("ca-ES", { day: "numeric", month: "long", year: "numeric" });
+  const tiles = [
+    { label: "Participació", value: total, hint: "persones segons el full de Capitalitat", main: true, loading: !data.resum && data.participacioStatus === "loading" },
+    { label: "Activitats", value: data.passis.length, hint: `${data.propostes.toLocaleString("ca-ES")} propostes` },
+    { label: "Espais", value: data.espais, hint: "on ha passat la Capitalitat" },
+    { label: "Notícies", value: clipping.impacts.length, hint: "impactes de premsa classificats", loading: clipping.status === "loading" },
+  ];
+  return (
+    <div className="presCover">
+      <div className="presCoverTop presAnim" style={{ "--d": "80ms" }}>
+        <p className="presKicker">Resultats · {today}</p>
+        <img src="/logo.png" alt="" className="presCoverLogo" />
+      </div>
+      <h1 className="presCoverTitle presAnim" style={{ "--d": "180ms" }}>
+        Barcelona<br />Capital Mundial<br /><em>de l'Arquitectura</em>
+      </h1>
+      <div className="presCoverTiles">
+        {tiles.map((tile, index) => (
+          <div key={tile.label} className={`presTile presAnim ${tile.main ? "main" : ""}`} style={{ "--d": `${420 + index * 140}ms` }}>
+            <span>{tile.label}</span>
+            <strong>{tile.loading ? "…" : <PresCount value={tile.value} delay={500 + index * 140} />}</strong>
+            <small>{tile.hint}</small>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PresParticipacioSlide({ data, index }) {
+  const resum = data.resum;
+  const [selected, setSelected] = useState("");
+  if (!resum) {
+    return (
+      <div className="presSlideInner">
+        <PresSlideHead index={index} kicker="Participació" title="Quanta gent hi ha participat" />
+        <div className="presEmpty">
+          {data.participacioStatus === "loading"
+            ? "Carregant les xifres oficials del full de Capitalitat… (el full pot trigar una mica a respondre)"
+            : "Ara mateix no s'han pogut llegir les xifres oficials del full de Capitalitat."}
+        </div>
+      </div>
+    );
+  }
+  const origen = resum.origen.filter((item) => item.value > 0).map((item) => ({ key: item.name, value: item.value, note: item.note }));
+  const formats = resum.formats.filter((item) => item.value > 0).map((item) => ({ key: item.name, value: item.value, note: item.note }));
+  const selectedItem = [...origen, ...formats].find((item) => item.key === selected);
+  return (
+    <div className="presSlideInner">
+      <PresSlideHead index={index} kicker="Participació" title="Quanta gent hi ha participat" />
+      <div className="presGrid presGridHero">
+        <div className="presCard presBig presAnim" style={{ "--d": "160ms" }}>
+          <span>Participació total</span>
+          <strong className="presHuge"><PresCount value={resum.total} duration={2200} /></strong>
+          <small>
+            {resum.propostesAmbDades ? `${resum.propostesAmbDades.toLocaleString("ca-ES")} propostes amb dades` : ""}
+            {resum.propostesTotal ? ` de ${resum.propostesTotal.toLocaleString("ca-ES")}` : ""}
+          </small>
+          {selectedItem && (
+            <div className="presDetail">
+              <b>{selectedItem.key}</b>
+              <span>{selectedItem.value.toLocaleString("ca-ES")} persones · {Math.round((selectedItem.value / (resum.total || 1)) * 100)}% del total</span>
+              {selectedItem.note && <em>{selectedItem.note}</em>}
+            </div>
+          )}
+        </div>
+        <div className="presCard presAnim" style={{ "--d": "260ms" }}>
+          <h3>Segons l'origen de la dada</h3>
+          <PresBars items={origen} selected={selected} onSelect={setSelected} />
+        </div>
+        <div className="presCard presAnim" style={{ "--d": "360ms" }}>
+          <h3>Per format</h3>
+          <PresBars items={formats} selected={selected} onSelect={setSelected} tone="#FF6392" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PresProgramaSlide({ data, index }) {
+  const [category, setCategory] = useState("");
+  const months = useMemo(() => {
+    if (!category) return data.months;
+    const counts = presCountBy(data.passis.filter((row) => (row.categoria || "Sense categoria") === category && isValidDateString(row.dataInici)), (row) => getMonthKey(row.dataInici));
+    return data.months.map((month) => ({ ...month, value: counts[month.key] || 0 }));
+  }, [category, data]);
+  const total = months.reduce((sum, month) => sum + month.value, 0);
+  return (
+    <div className="presSlideInner">
+      <PresSlideHead index={index} kicker="Programa" title="Un any d'activitats">
+        <div className="presHeadStat presAnim" style={{ "--d": "140ms" }}>
+          <strong><PresCount value={total} key={category} duration={900} /></strong>
+          <span>{category ? category.toLowerCase() : "activitats"} al 2026</span>
+        </div>
+      </PresSlideHead>
+      <div className="presGrid presGridProgram">
+        <div className="presCard presAnim" style={{ "--d": "220ms" }}>
+          <h3>Activitats per mes{category ? ` · ${category}` : ""}</h3>
+          <PresColumns items={months} key={category} tone={category ? "#FF6392" : "#5AA9E6"} />
+        </div>
+        <div className="presCard presAnim" style={{ "--d": "320ms" }}>
+          <h3>Per tipologia <small>clica per filtrar el calendari</small></h3>
+          <PresBars items={data.categories} limit={9} selected={category} onSelect={setCategory} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PresTerritoriSlide({ data, index }) {
+  const [selected, setSelected] = useState("");
+  const ranking = presTopItems(data.districtValues, { labelFor: (codi) => data.districtNames[codi] || codi });
+  const selectedRows = selected ? data.passis.filter((row) => presDistrictCode(row.districte) === selected) : [];
+  const topSpaces = selected
+    ? presTopItems(presCountBy(selectedRows, (row) => row.espai)).slice(0, 5)
+    : [];
+  const topCategories = selected ? presTopItems(presCountBy(selectedRows, (row) => row.categoria || "Sense categoria")).slice(0, 4) : [];
+  const totalBcn = ranking.reduce((sum, item) => sum + item.value, 0);
+  return (
+    <div className="presSlideInner">
+      <PresSlideHead index={index} kicker="Territori" title="Tots els districtes, tota la ciutat">
+        <div className="presHeadStat presAnim" style={{ "--d": "140ms" }}>
+          <strong><PresCount value={ranking.length} duration={800} />/10</strong>
+          <span>districtes amb activitat</span>
+        </div>
+      </PresSlideHead>
+      <div className="presGrid presGridMap">
+        <div className="presCard presMapCard presAnim" style={{ "--d": "200ms" }}>
+          <PresDistrictMap values={data.districtValues} selected={selected} onSelect={setSelected} />
+          <p className="presMapHint">Clica un districte per veure'l de prop</p>
+        </div>
+        <div className="presCard presAnim presSide" style={{ "--d": "300ms" }}>
+          {selected ? (
+            <div className="presDistrictDetail" key={selected}>
+              <button type="button" className="presBack" onClick={() => setSelected("")}>← Tots els districtes</button>
+              <h3>{data.districtNames[selected]}</h3>
+              <strong className="presMid"><PresCount value={data.districtValues[selected] || 0} duration={700} /></strong>
+              <small>activitats · {Math.round(((data.districtValues[selected] || 0) / (totalBcn || 1)) * 100)}% de les de Barcelona</small>
+              <h4>Espais amb més activitats</h4>
+              <PresBars items={topSpaces} limit={5} tone="#FF6392" showShare={false} />
+              <h4>Tipologies</h4>
+              <PresBars items={topCategories} limit={4} tone="#CDB4DB" showShare={false} />
+            </div>
+          ) : (
+            <>
+              <h3>Activitats per districte</h3>
+              <PresBars items={ranking} limit={10} selected={selected} onSelect={setSelected} tone="#5AA9E6" />
+              {data.foraBcn > 0 && <p className="presNote">+ {data.foraBcn.toLocaleString("ca-ES")} activitats fora de Barcelona o sense districte</p>}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PresEspaisSlide({ data, index }) {
+  const [focus, setFocus] = useState("");
+  const top = data.spaces.slice(0, 8).map((space) => ({ key: space.key, value: space.value, label: space.name }));
+  const focused = data.spaces.find((space) => space.key === focus);
+  const mappedKeys = new Set(data.mappedSpaces.map((space) => space.key));
+  return (
+    <div className="presSlideInner">
+      <PresSlideHead index={index} kicker="Espais" title="La ciutat com a escenari">
+        <div className="presHeadStat presAnim" style={{ "--d": "140ms" }}>
+          <strong><PresCount value={data.espais} duration={1200} /></strong>
+          <span>espais diferents</span>
+        </div>
+      </PresSlideHead>
+      <div className="presGrid presGridMap">
+        <div className="presCard presMapCard presAnim" style={{ "--d": "200ms" }}>
+          <PresSpacesMap spaces={data.mappedSpaces} focus={focus} onFocus={setFocus} />
+          <p className="presMapHint">
+            {data.mappedSpaces.length
+              ? `${data.mappedSpaces.length.toLocaleString("ca-ES")} espais al mapa · clica un punt`
+              : data.spacesLoaded ? "Cap espai amb coordenades" : "Carregant les coordenades dels espais…"}
+          </p>
+        </div>
+        <div className="presCard presAnim presSide" style={{ "--d": "300ms" }}>
+          <h3>Espais amb més activitats</h3>
+          <PresBars
+            items={top}
+            limit={8}
+            selected={focus}
+            onSelect={(key) => setFocus(key && mappedKeys.has(key) ? key : "")}
+            tone="#FF6392"
+            showShare={false}
+          />
+          {focused && (
+            <div className="presDetail" key={focused.key}>
+              <b>{focused.name}</b>
+              <span>{focused.value.toLocaleString("ca-ES")} activitats{focused.districte ? ` · ${focused.districte}` : ""}</span>
+              <em>{presTopItems(focused.categories).slice(0, 3).map((item) => `${item.key} (${item.value})`).join(" · ")}</em>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PresPublicSlide({ data, index }) {
+  const [zone, setZone] = useState("");
+  const meta = data.inscripcionsMeta;
+  const rows = data.inscripcions;
+  const zoneValues = useMemo(() => presCountBy(rows, (row) => row.zona), [rows]);
+  const scoped = zone ? rows.filter((row) => row.zona === zone) : rows;
+  const ambits = presTopItems(presCountBy(rows, (row) => row.ambit));
+  const zoneLabel = zone ? meta?.zones?.[zone]?.nom || zone : "";
+  if (!meta || !rows.length) {
+    return (
+      <div className="presSlideInner">
+        <PresSlideHead index={index} kicker="Públic" title="D'on ve el públic" />
+        <div className="presEmpty">No hi ha dades d'inscripcions disponibles.</div>
+      </div>
+    );
+  }
+  return (
+    <div className="presSlideInner">
+      <PresSlideHead index={index} kicker="Públic" title="D'on ve el públic">
+        <div className="presHeadStats presAnim" style={{ "--d": "140ms" }}>
+          <div><strong><PresCount value={rows.length} /></strong><span>inscripcions</span></div>
+          <div><strong><PresCount value={data.persones} /></strong><span>persones</span></div>
+          <div><strong><PresCount value={data.bcnPct} format={(value) => `${Math.round(value)}%`} /></strong><span>de Barcelona</span></div>
+        </div>
+      </PresSlideHead>
+      <div className="presGrid presGridMap">
+        <div className="presCard presMapCard presInscMap presAnim" style={{ "--d": "200ms" }}>
+          <ProcedenciaLeafletMap values={zoneValues} zones={meta.zones || {}} selectedZone={zone} onSelectZone={setZone} metricLabel="inscripcions" />
+        </div>
+        <div className="presCard presAnim presSide" style={{ "--d": "300ms" }}>
+          {zone ? (
+            <div className="presDistrictDetail" key={zone}>
+              <button type="button" className="presBack" onClick={() => setZone("")}>← Tot el públic</button>
+              <h3>{zoneLabel}</h3>
+              <strong className="presMid"><PresCount value={scoped.length} duration={700} /></strong>
+              <small>inscripcions · {Math.round((scoped.length / rows.length) * 100)}% del total</small>
+              <h4>Tipologies que han triat</h4>
+              <PresBars items={presTopItems(presCountBy(scoped, (row) => row.categoria || "Sense lligar")).slice(0, 5)} tone="#FF6392" />
+              <h4>Arquitectes</h4>
+              <PresBars items={presTopItems(presCountBy(scoped, (row) => row.esArquitecte))} limit={3} tone="#CDB4DB" />
+            </div>
+          ) : (
+            <>
+              <h3>Procedència</h3>
+              <PresBars items={ambits} limit={5} tone="#FF6392" />
+              <h3 className="presSubhead">Districtes i municipis</h3>
+              <PresBars
+                items={presTopItems(zoneValues, { exclude: ["sense", "estranger"], labelFor: (key) => meta.zones?.[key]?.nom || key })}
+                limit={6}
+                selected={zone}
+                onSelect={setZone}
+                tone="#5AA9E6"
+              />
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const PRES_PERFIL_LABELS = { genereText: "Gènere", esArquitecte: "Arquitectes", comEnsConeix: "Canal", idioma: "Idioma" };
+
+function PresPerfilSlide({ data, index }) {
+  const [filter, setFilter] = useState({ key: "", value: "" });
+  const rows = data.inscripcions;
+  const scoped = filter.value ? rows.filter((row) => row[filter.key] === filter.value) : rows;
+  const card = (key, title, tone, d) => (
+    <div className="presCard presAnim" style={{ "--d": d }}>
+      <h3>{title}</h3>
+      <PresBars
+        items={presTopItems(presCountBy(filter.key === key ? rows : scoped, (row) => row[key]))}
+        limit={6}
+        tone={tone}
+        selected={filter.key === key ? filter.value : ""}
+        onSelect={(value) => setFilter(value ? { key, value } : { key: "", value: "" })}
+      />
+    </div>
+  );
+  return (
+    <div className="presSlideInner">
+      <PresSlideHead index={index} kicker="Públic" title="Qui hi ha vingut">
+        <div className="presHeadStat presAnim" style={{ "--d": "140ms" }}>
+          {filter.value ? (
+            <button type="button" className="presChip" onClick={() => setFilter({ key: "", value: "" })}>{PRES_PERFIL_LABELS[filter.key]}: {filter.value} ×</button>
+          ) : (
+            <span className="presHint">Clica una barra per creuar els perfils</span>
+          )}
+        </div>
+      </PresSlideHead>
+      <div className="presGrid presGridFour">
+        {card("genereText", "Gènere", "#FF6392", "200ms")}
+        {card("esArquitecte", "Arquitectes", "#CDB4DB", "280ms")}
+        {card("comEnsConeix", "Com ens han conegut", "#7FD1AE", "360ms")}
+        {card("idioma", "Idioma de la inscripció", "#FFD45E", "440ms")}
+        <div className="presCard presWide presAnim" style={{ "--d": "520ms" }}>
+          <h3>Tipologies amb més inscripcions{filter.value ? <small>{PRES_PERFIL_LABELS[filter.key]}: {filter.value}</small> : null}</h3>
+          <PresBars items={presTopItems(presCountBy(scoped, (row) => row.categoria || "Sense lligar"))} limit={6} tone="#5AA9E6" />
+        </div>
+        <div className="presCard presWide presAnim" style={{ "--d": "600ms" }}>
+          <h3>Activitats amb més inscripcions{filter.value ? <small>{PRES_PERFIL_LABELS[filter.key]}: {filter.value}</small> : null}</h3>
+          <PresBars items={presTopItems(presCountBy(scoped, (row) => row.titolWeb))} limit={6} tone="#FF6392" showShare={false} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PresPremsaSlide({ clipping, index }) {
+  const [tipus, setTipus] = useState("");
+  const impacts = tipus ? clipping.impacts.filter((row) => row.tipusLabel === tipus) : clipping.impacts;
+  const valor = impacts.reduce((sum, row) => sum + row.valor, 0);
+  const abast = impacts.reduce((sum, row) => sum + row.abast, 0);
+  const monthCounts = presCountBy(impacts, (row) => row.mes);
+  const months = Object.keys(monthCounts)
+    .filter(Boolean)
+    .sort()
+    .map((key) => ({ key, value: monthCounts[key], label: new Date(`${key}-01T12:00:00`).toLocaleDateString("ca-ES", { month: "short" }).replace(".", "") }));
+  const top = [...impacts].sort((a, b) => b.valor - a.valor).slice(0, 3);
+  return (
+    <div className="presSlideInner">
+      <PresSlideHead index={index} kicker="Premsa" title="La Capitalitat als mitjans">
+        {tipus && <button type="button" className="presChip presAnim" onClick={() => setTipus("")}>{tipus} ×</button>}
+      </PresSlideHead>
+      {clipping.status === "loading" && <div className="presEmpty">Carregant les notícies de l'app de clipping…</div>}
+      {clipping.status === "error" && <div className="presEmpty">No s'han pogut carregar les notícies: {clipping.error}</div>}
+      {clipping.status === "ready" && (
+        <div className="presGrid presGridPress">
+          <div className="presStatRow">
+            {[
+              ["Notícies", impacts.length, (value) => Math.round(value).toLocaleString("ca-ES")],
+              ["Valor publicitari", valor, presEuros],
+              ["Audiència acumulada", abast, presCompact],
+              ["Mitjans", new Set(impacts.map((row) => row.mitja)).size, (value) => Math.round(value).toLocaleString("ca-ES")],
+            ].map(([label, value, format], i) => (
+              <div key={label} className={`presTile presAnim ${i === 0 ? "main" : ""}`} style={{ "--d": `${160 + i * 90}ms` }}>
+                <span>{label}</span>
+                <strong><PresCount value={value} format={format} key={`${label}-${tipus}`} /></strong>
+              </div>
+            ))}
+          </div>
+          <div className="presCard presAnim" style={{ "--d": "420ms" }}>
+            <h3>Notícies per mes</h3>
+            <PresColumns items={months} key={tipus} tone="#FF6392" />
+          </div>
+          <div className="presCard presAnim" style={{ "--d": "500ms" }}>
+            <h3>Per tipus de mitjà</h3>
+            <PresBars items={presTopItems(presCountBy(clipping.impacts, (row) => row.tipusLabel))} selected={tipus} onSelect={setTipus} limit={5} />
+            <h3 className="presSubhead">Mitjans amb més notícies</h3>
+            <PresBars items={presTopItems(presCountBy(impacts, (row) => row.mitja))} limit={5} tone="#CDB4DB" showShare={false} />
+          </div>
+          <div className="presCard presAnim presQuotes" style={{ "--d": "580ms" }}>
+            <h3>Les notícies amb més valor</h3>
+            {top.map((row, i) => (
+              <figure key={row.id} style={{ "--d": `${700 + i * 120}ms` }} className="presAnim">
+                <blockquote>{row.title}</blockquote>
+                <figcaption>{row.mitja} · {row.published_at || "sense data"} · <b>{presEuros(row.valor)}</b></figcaption>
+              </figure>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PresEndSlide({ data, clipping }) {
+  return (
+    <div className="presCover presEnd">
+      <img src="/logo.png" alt="" className="presEndLogo presAnim" style={{ "--d": "80ms" }} />
+      <h1 className="presCoverTitle presAnim" style={{ "--d": "200ms" }}>Gràcies</h1>
+      <p className="presEndLine presAnim" style={{ "--d": "340ms" }}>
+        <b><PresCount value={data.resum?.total || 0} delay={400} /></b> persones ·{" "}
+        <b><PresCount value={data.passis.length} delay={500} /></b> activitats ·{" "}
+        <b><PresCount value={data.espais} delay={600} /></b> espais ·{" "}
+        <b><PresCount value={clipping.impacts.length} delay={700} /></b> notícies
+      </p>
+    </div>
+  );
+}
+
+const PRES_VIEW_TO_SLIDE = {
+  dashboard: "portada",
+  temps: "programa",
+  activitats: "programa",
+  propostes: "programa",
+  calendari: "programa",
+  direccio: "programa",
+  espais: "espais",
+  participacio: "participacio",
+  inscripcions: "public",
+  clipping: "premsa",
+};
+
+function PresentacioCapitalitat({ rows, inscripcions, inscripcionsMeta, participacioOficial, apiSpaces, startView, onClose }) {
+  const data = usePresentationData({ rows, inscripcions, inscripcionsMeta, participacioOficial, apiSpaces });
+  const clipping = useClippingForPresentation();
+  const rootRef = useRef(null);
+
+  const slides = useMemo(
+    () => [
+      { id: "portada", section: "Inici", title: "Portada", mark: "★", render: () => <PresCoverSlide data={data} clipping={clipping} />, cover: true },
+      { id: "participacio", section: "Participació", title: "Quanta gent hi ha participat", render: (n) => <PresParticipacioSlide data={data} index={n} /> },
+      { id: "programa", section: "Programa", title: "Un any d'activitats", render: (n) => <PresProgramaSlide data={data} index={n} /> },
+      { id: "territori", section: "Territori", title: "Tots els districtes", render: (n) => <PresTerritoriSlide data={data} index={n} /> },
+      { id: "espais", section: "Espais", title: "La ciutat com a escenari", render: (n) => <PresEspaisSlide data={data} index={n} /> },
+      { id: "public", section: "Públic", title: "D'on ve el públic", render: (n) => <PresPublicSlide data={data} index={n} /> },
+      { id: "perfil", section: "Públic", title: "Qui hi ha vingut", render: (n) => <PresPerfilSlide data={data} index={n} /> },
+      { id: "premsa", section: "Premsa", title: "La Capitalitat als mitjans", render: (n) => <PresPremsaSlide clipping={clipping} index={n} /> },
+      { id: "gracies", section: "Final", title: "Gràcies", mark: "✓", render: () => <PresEndSlide data={data} clipping={clipping} />, cover: true },
+    ],
+    [data, clipping]
+  );
+
+  const [index, setIndex] = useState(() => Math.max(0, slides.findIndex((slide) => slide.id === PRES_VIEW_TO_SLIDE[startView])));
+  const [direction, setDirection] = useState(1);
+  const [overview, setOverview] = useState(false);
+  const [help, setHelp] = useState(false);
+  const [laser, setLaser] = useState(false);
+  const [navOpen, setNavOpen] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const laserRef = useRef(null);
+
+  const go = useCallback((next) => {
+    setIndex((current) => {
+      const target = Math.max(0, Math.min(slides.length - 1, typeof next === "function" ? next(current) : next));
+      setDirection(target >= current ? 1 : -1);
+      return target;
+    });
+  }, [slides.length]);
+
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    else rootRef.current?.requestFullscreen?.().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onChange);
+    document.body.classList.add("presenting");
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      document.body.classList.remove("presenting");
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.target.closest?.("input, textarea, select")) return;
+      const key = event.key;
+      if (key === "Escape") {
+        event.preventDefault();
+        if (help) setHelp(false);
+        else if (overview) setOverview(false);
+        else if (!document.fullscreenElement) onClose();
+        return;
+      }
+      if (key === "g" || key === "G") { setOverview((value) => !value); return; }
+      if (key === "?") { setHelp((value) => !value); return; }
+      if (key === "l" || key === "L") { setLaser((value) => !value); return; }
+      if (key === "f" || key === "F") { toggleFullscreen(); return; }
+      if (key === "m" || key === "M") { setNavOpen((value) => !value); return; }
+      if (overview) return;
+      if (["ArrowRight", "PageDown", " "].includes(key)) { event.preventDefault(); go((i) => i + 1); }
+      else if (["ArrowLeft", "PageUp"].includes(key)) { event.preventDefault(); go((i) => i - 1); }
+      else if (key === "Home") { event.preventDefault(); go(0); }
+      else if (key === "End") { event.preventDefault(); go(slides.length - 1); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [go, help, overview, onClose, slides.length, toggleFullscreen]);
+
+  useEffect(() => {
+    if (!laser) return undefined;
+    const move = (event) => {
+      if (laserRef.current) laserRef.current.style.transform = `translate(${event.clientX}px, ${event.clientY}px)`;
+    };
+    window.addEventListener("pointermove", move);
+    return () => window.removeEventListener("pointermove", move);
+  }, [laser]);
+
+  const sections = useMemo(() => {
+    const list = [];
+    slides.forEach((slide, i) => {
+      const last = list[list.length - 1];
+      if (last && last.section === slide.section) last.slides.push({ ...slide, i });
+      else list.push({ section: slide.section, mark: slide.mark, i, slides: [{ ...slide, i }] });
+    });
+    return list;
+  }, [slides]);
+
+  const slide = slides[index];
+  let sectionNumber = 0;
+
+  return (
+    <div ref={rootRef} className={`presRoot ${navOpen ? "" : "navClosed"} ${laser ? "laserOn" : ""}`} role="dialog" aria-label="Mode presentació">
+      <div className="presBackdrop" aria-hidden="true"><i /><i /><i /></div>
+
+      <aside className="presNav" aria-label="Apartats de la presentació">
+        <BrandMark className="presBrand" />
+        <p className="presNavKicker">Resultats</p>
+        <p className="presNavTitle">Capitalitat 2026</p>
+        <ol className="presNavList">
+          {sections.map((section) => {
+            const active = slide.section === section.section;
+            const done = !active && section.slides[section.slides.length - 1].i < index;
+            const number = section.mark ? section.mark : String(++sectionNumber).padStart(2, "0");
+            return (
+              <li key={section.section + section.i} className={`${active ? "on" : ""} ${done ? "done" : ""}`}>
+                <i className="presDot" />
+                <button type="button" onClick={() => go(section.i)}>
+                  <span className="presNavNum">{number}</span>
+                  <span className="presNavLabel">
+                    {section.section}
+                    {section.slides.length > 1 && <small>{section.slides.length} diapositives</small>}
+                  </span>
+                </button>
+                {active && section.slides.length > 1 && (
+                  <ol>
+                    {section.slides.map((item) => (
+                      <li key={item.id} className={item.i === index ? "here" : ""}>
+                        <button type="button" onClick={() => go(item.i)}>{item.title}</button>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        <p className="presNavFoot">Diapositiva {index + 1} de {slides.length}</p>
+      </aside>
+
+      <section className="presMain">
+        <header className="presTopbar">
+          <button type="button" className="presIconBtn" onClick={() => setNavOpen((value) => !value)} title="Mostra o amaga l'índex (M)" aria-label="Índex">☰</button>
+          <span className="presWhere">{slide.section}</span>
+          <span className="presCounter">{index + 1} / {slides.length}</span>
+          <button type="button" className={`presIconBtn ${overview ? "active" : ""}`} onClick={() => setOverview((value) => !value)} title="Vista general (G)" aria-label="Vista general">▦</button>
+          <button type="button" className={`presIconBtn ${laser ? "active" : ""}`} onClick={() => setLaser((value) => !value)} title="Punter làser (L)" aria-label="Punter làser">◉</button>
+          <button type="button" className={`presIconBtn ${help ? "active" : ""}`} onClick={() => setHelp((value) => !value)} title="Dreceres (?)" aria-label="Ajuda">?</button>
+          <button type="button" className="presIconBtn" onClick={toggleFullscreen} title="Pantalla completa (F)" aria-label="Pantalla completa">{isFullscreen ? "⤡" : "⤢"}</button>
+          <button type="button" className="presIconBtn" onClick={onClose} title="Surt (Esc)" aria-label="Surt de la presentació">×</button>
+        </header>
+
+        <div className="presViewport">
+          <div key={slide.id} className={`presSlide ${direction < 0 ? "back" : ""} ${slide.cover ? "isCover" : ""}`}>
+            {slide.render(slides.slice(0, index).filter((item) => !item.cover).length + 1)}
+          </div>
+        </div>
+
+        <footer className="presFooter">
+          <div className="presProgress"><i style={{ width: `${((index + 1) / slides.length) * 100}%` }} /></div>
+          <button type="button" className="presIconBtn" onClick={() => go((i) => i - 1)} disabled={index === 0} aria-label="Anterior">‹</button>
+          <button type="button" className="presIconBtn" onClick={() => go((i) => i + 1)} disabled={index === slides.length - 1} aria-label="Següent">›</button>
+        </footer>
+      </section>
+
+      {overview && (
+        <div className="presOverview" role="dialog" aria-label="Vista general">
+          <header>
+            <h2>Vista general</h2>
+            <span>{slides.length} diapositives · clica'n una per anar-hi</span>
+            <button type="button" className="presIconBtn" onClick={() => setOverview(false)} aria-label="Tanca">×</button>
+          </header>
+          <div className="presOverviewGrid">
+            {slides.map((item, i) => (
+              <button
+                type="button"
+                key={item.id}
+                className={`presThumb ${i === index ? "current" : ""}`}
+                style={{ "--d": `${i * 50}ms` }}
+                onClick={() => { go(i); setOverview(false); }}
+              >
+                <span className="presThumbNum">{i + 1}</span>
+                <span className="presThumbSection">{item.section}</span>
+                <strong>{item.title}</strong>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {help && (
+        <div className="presHelp" role="dialog" aria-label="Dreceres de teclat" onClick={() => setHelp(false)}>
+          <div onClick={(event) => event.stopPropagation()}>
+            <h3>Dreceres</h3>
+            <dl>
+              <dt>→ · Espai</dt><dd>Diapositiva següent</dd>
+              <dt>←</dt><dd>Diapositiva anterior</dd>
+              <dt>G</dt><dd>Vista general</dd>
+              <dt>F</dt><dd>Pantalla completa</dd>
+              <dt>L</dt><dd>Punter làser</dd>
+              <dt>M</dt><dd>Mostra o amaga l'índex</dd>
+              <dt>Esc</dt><dd>Surt</dd>
+            </dl>
+            <p>Les barres i els mapes són clicables: filtren la diapositiva.</p>
+          </div>
+        </div>
+      )}
+
+      {laser && <div ref={laserRef} className="presLaser" aria-hidden="true" />}
+    </div>
+  );
+}
+
+
 const BOSS_COSMICA_KPIS = [
   { label: "Notes de premsa", value: 20, hint: "1 gener – 30 juny" },
   { label: "Rodes i presentacions", value: 9, hint: "gestionades" },
@@ -11032,6 +12110,7 @@ function App() {
   const [apiSpaces, setApiSpaces] = useState([]);
   const [selectedActivityId, setSelectedActivityId] = useState("");
   const [view, setView] = useState("dashboard");
+  const [presenting, setPresenting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("Carregant API...");
   const [error, setError] = useState("");
@@ -11203,9 +12282,16 @@ function App() {
         role={role}
         onLogout={() => setAuthenticated(false)}
         toolbar={
-          (role === "direccio" || role === "admin") ? (
-            <DataScopeControl dataScope={dataScope} setDataScope={setDataScope} rows={rows} />
-          ) : null
+          <>
+            {(role === "direccio" || role === "admin") && (
+              <DataScopeControl dataScope={dataScope} setDataScope={setDataScope} rows={rows} />
+            )}
+            {(role === "direccio" || role === "admin") && (
+              <button type="button" className="presOpenButton" onClick={() => setPresenting(true)} title="Obrir el mode presentació">
+                <span aria-hidden="true">▶</span> Presentació
+              </button>
+            )}
+          </>
         }
       >
         {error && <div className="notice">⚠ {error}</div>}
@@ -11270,6 +12356,17 @@ function App() {
         )}
         {view === "participacio" && <ParticipacioView rows={participacio} oficial={participacioOficial} />}
       </Shell>
+      {presenting && (
+        <PresentacioCapitalitat
+          rows={scopedRows}
+          inscripcions={inscripcionsTotes}
+          inscripcionsMeta={inscripcionsMeta}
+          participacioOficial={participacioOficial}
+          apiSpaces={apiSpaces}
+          startView={view}
+          onClose={() => setPresenting(false)}
+        />
+      )}
       <style>{css}</style>
     </>
   );
@@ -18315,6 +19412,216 @@ body, button, input, select, textarea { font-family: Montserrat, Arial, sans-ser
 .clippingRecullList button b { font-size: 13.5px; }
 .clippingRecullList button span { font-size: 12px; color: #77736c; font-weight: 650; }
 .clippingRecullList button.selected span { color: rgba(255,255,255,.7); }
+
+/* ===== Mode presentació ===== */
+body.presenting { overflow: hidden; }
+.presOpenButton { border: 1px solid #111; background: #fff; color: #111; border-radius: 12px; height: 38px; padding: 0 14px; font-weight: 850; font-size: 12.5px; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.presOpenButton:hover { background: #111; color: #fff; }
+.presOpenButton span { font-size: 11px; }
+
+.presRoot { position: fixed; inset: 0; z-index: 2000; display: grid; grid-template-columns: 270px 1fr; background: #f7f6f2; color: #111; font-family: Montserrat, Arial, sans-serif; overflow: hidden; animation: presFadeIn .45s ease both; }
+.presRoot.navClosed { grid-template-columns: 0 1fr; }
+.presRoot.laserOn, .presRoot.laserOn * { cursor: none !important; }
+@keyframes presFadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+.presBackdrop { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.presBackdrop i { position: absolute; width: 52vw; height: 52vw; border-radius: 50%; filter: blur(90px); opacity: .45; animation: presFloat 26s ease-in-out infinite alternate; }
+.presBackdrop i:nth-child(1) { background: #a2d2ff; left: -10vw; top: -18vw; }
+.presBackdrop i:nth-child(2) { background: #ffc2d6; right: -14vw; top: 10vh; animation-duration: 32s; animation-delay: -8s; }
+.presBackdrop i:nth-child(3) { background: #e3d5f0; left: 30vw; bottom: -30vw; animation-duration: 38s; animation-delay: -14s; }
+@keyframes presFloat { 0% { transform: translate(0, 0) scale(1); } 50% { transform: translate(6vw, 4vh) scale(1.08); } 100% { transform: translate(-4vw, 8vh) scale(.95); } }
+
+.presNav { position: relative; z-index: 1; display: flex; flex-direction: column; padding: 26px 18px 22px 22px; border-right: 1px solid rgba(17,17,17,.07); background: rgba(255,255,255,.55); backdrop-filter: blur(14px); overflow: hidden auto; scrollbar-width: none; transition: opacity .3s ease; }
+.presRoot.navClosed .presNav { opacity: 0; pointer-events: none; }
+.presBrand { margin-bottom: 26px; font-size: 13px; }
+.presBrand .brandLogo { width: 36px; }
+.presNavKicker { margin: 0; font-size: 10.5px; font-weight: 850; letter-spacing: .14em; text-transform: uppercase; color: #8a867f; }
+.presNavTitle { margin: 2px 0 22px; font-size: 24px; font-weight: 900; letter-spacing: -.04em; color: #111; }
+.presNavList { list-style: none; margin: 0; padding: 0; position: relative; display: grid; gap: 4px; }
+.presNavList::before { content: ""; position: absolute; left: 6px; top: 10px; bottom: 10px; width: 2px; background: #e4e1db; border-radius: 2px; }
+.presNavList > li { position: relative; padding-left: 24px; }
+.presDot { position: absolute; left: 0; top: 11px; width: 14px; height: 14px; border-radius: 50%; background: #f7f6f2; border: 2px solid #cfcac1; transition: .3s ease; }
+.presNavList > li.done .presDot { background: #111; border-color: #111; transform: scale(.7); }
+.presNavList > li.on .presDot { background: #ff6392; border-color: #ff6392; box-shadow: 0 0 0 6px rgba(255,99,146,.18); }
+.presNavList button { border: 0; background: transparent; padding: 7px 6px; text-align: left; cursor: pointer; display: flex; gap: 10px; align-items: baseline; width: 100%; border-radius: 10px; color: #77736c; font: inherit; }
+.presNavList button:hover { background: rgba(17,17,17,.04); color: #111; }
+.presNavNum { font-size: 11px; font-weight: 800; color: #a39e95; width: 18px; flex-shrink: 0; }
+.presNavLabel { font-size: 15px; font-weight: 750; line-height: 1.2; display: grid; }
+.presNavLabel small { font-size: 11px; color: #a39e95; font-weight: 700; }
+.presNavList > li.on > button { color: #111; }
+.presNavList > li.on .presNavLabel { font-weight: 900; }
+.presNavList ol { list-style: none; margin: 2px 0 8px 28px; padding: 0; display: grid; gap: 3px; }
+.presNavList ol button { font-size: 12.5px; font-weight: 750; padding: 6px 10px; background: rgba(17,17,17,.04); }
+.presNavList ol li.here button { background: #111; color: #fff; }
+.presNavFoot { margin: auto 0 0; padding-top: 18px; font-size: 10.5px; font-weight: 850; letter-spacing: .12em; text-transform: uppercase; color: #a39e95; }
+
+.presMain { position: relative; z-index: 1; display: grid; grid-template-rows: auto 1fr auto; min-width: 0; min-height: 0; }
+.presTopbar { display: flex; align-items: center; gap: 8px; padding: 16px 26px 6px; }
+.presWhere { font-size: 12px; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; color: #ff6392; margin-right: auto; margin-left: 6px; }
+.presCounter { font-size: 13px; font-weight: 800; color: #8a867f; margin-right: 8px; font-variant-numeric: tabular-nums; }
+.presIconBtn { width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(17,17,17,.1); background: rgba(255,255,255,.75); color: #111; font-size: 17px; font-weight: 800; display: inline-grid; place-items: center; cursor: pointer; transition: .2s ease; }
+.presIconBtn:hover { background: #111; color: #fff; transform: translateY(-1px); }
+.presIconBtn.active { background: #111; color: #fff; }
+.presIconBtn:disabled { opacity: .3; cursor: default; transform: none; background: rgba(255,255,255,.75); color: #111; }
+
+.presViewport { position: relative; min-height: 0; overflow: hidden; padding: 4px 34px 0; }
+.presSlide { height: 100%; animation: presSlideIn .65s cubic-bezier(.2,.8,.2,1) both; }
+.presSlide.back { animation-name: presSlideBack; }
+@keyframes presSlideIn { from { opacity: 0; transform: translateX(60px) scale(.985); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes presSlideBack { from { opacity: 0; transform: translateX(-60px) scale(.985); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+.presAnim { animation: presRise .7s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d, 0ms); }
+@keyframes presRise { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
+
+.presFooter { display: flex; align-items: center; gap: 10px; padding: 10px 26px 18px 34px; }
+.presProgress { flex: 1; height: 3px; background: rgba(17,17,17,.08); border-radius: 3px; overflow: hidden; margin-right: 10px; }
+.presProgress i { display: block; height: 100%; background: linear-gradient(90deg, #5aa9e6, #ff6392); border-radius: 3px; transition: width .6s cubic-bezier(.2,.8,.2,1); }
+
+.presSlideInner { height: 100%; display: grid; grid-template-rows: auto 1fr; gap: 18px; min-height: 0; }
+.presHead { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; }
+.presKicker { margin: 0 0 6px; display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; color: #8a867f; }
+.presKicker span { color: #ff6392; }
+.presHead h2 { margin: 0; font-size: clamp(30px, 3.6vw, 56px); line-height: 1; font-weight: 900; letter-spacing: -.045em; }
+.presHeadStat { text-align: right; display: grid; gap: 2px; }
+.presHeadStat strong { font-size: clamp(30px, 3.4vw, 52px); font-weight: 950; letter-spacing: -.05em; line-height: 1; font-variant-numeric: tabular-nums; }
+.presHeadStat span { font-size: 13px; font-weight: 750; color: #77736c; }
+.presHeadStats { display: flex; gap: 28px; }
+.presHeadStats div { display: grid; text-align: right; }
+.presHeadStats strong { font-size: clamp(26px, 2.8vw, 44px); font-weight: 950; letter-spacing: -.05em; line-height: 1; font-variant-numeric: tabular-nums; }
+.presHeadStats span { font-size: 12.5px; font-weight: 750; color: #77736c; }
+.presHint { font-size: 13px; font-weight: 750; color: #8a867f; }
+.presChip { border: 0; background: #111; color: #fff; border-radius: 999px; padding: 9px 16px; font-weight: 850; font-size: 13px; cursor: pointer; }
+
+.presGrid { display: grid; gap: 16px; min-height: 0; }
+.presGridHero { grid-template-columns: 1.1fr 1fr 1fr; }
+.presGridProgram { grid-template-columns: 1.6fr 1fr; }
+.presGridMap { grid-template-columns: 1.65fr 1fr; }
+.presGridFour { grid-template-columns: repeat(4, minmax(0, 1fr)); align-content: start; }
+.presWide { grid-column: span 2; }
+.presGridPress { grid-template-columns: 1.3fr 1fr 1fr; grid-template-rows: auto 1fr; }
+.presStatRow { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+
+.presCard { background: rgba(255,255,255,.82); border: 1px solid rgba(17,17,17,.06); border-radius: 24px; padding: 22px 24px; box-shadow: 0 18px 50px -30px rgba(17,17,17,.25); min-height: 0; overflow: auto; scrollbar-width: thin; backdrop-filter: blur(8px); }
+.presCard h3 { margin: 0 0 14px; font-size: 15px; font-weight: 900; letter-spacing: -.01em; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.presCard h3 small { font-size: 11.5px; color: #a39e95; font-weight: 750; }
+.presCard h4 { margin: 18px 0 8px; font-size: 12px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: #8a867f; }
+.presSubhead { margin-top: 22px !important; }
+.presBig { background: #111; color: #fff; display: flex; flex-direction: column; justify-content: center; gap: 8px; position: relative; overflow: hidden; }
+.presBig::after { content: ""; position: absolute; width: 380px; height: 380px; right: -140px; bottom: -160px; border-radius: 50%; background: radial-gradient(circle, rgba(255,99,146,.55), transparent 65%); animation: presPulse 6s ease-in-out infinite; }
+@keyframes presPulse { 50% { transform: scale(1.15); opacity: .7; } }
+.presBig > span { font-size: 13px; font-weight: 850; letter-spacing: .12em; text-transform: uppercase; color: rgba(255,255,255,.65); }
+.presBig { container-type: inline-size; }
+.presHuge { font-size: min(19cqi, 120px); font-weight: 950; letter-spacing: -.06em; line-height: .92; font-variant-numeric: tabular-nums; position: relative; z-index: 1; }
+.presBig small { font-size: 14px; color: rgba(255,255,255,.7); font-weight: 700; position: relative; z-index: 1; }
+.presMid { display: block; font-size: clamp(40px, 4.6vw, 72px); font-weight: 950; letter-spacing: -.05em; line-height: 1; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.presDetail { margin-top: 18px; padding: 14px 16px; border-radius: 16px; background: rgba(255,255,255,.1); display: grid; gap: 4px; position: relative; z-index: 1; animation: presRise .45s ease both; }
+.presCard:not(.presBig) .presDetail { background: #f4f2ee; }
+.presDetail b { font-size: 15px; }
+.presDetail span { font-size: 13px; font-weight: 700; opacity: .85; }
+.presDetail em { font-size: 12px; font-style: normal; opacity: .7; }
+.presNote { font-size: 12.5px; color: #8a867f; font-weight: 700; margin: 12px 0 0; }
+.presEmpty { padding: 40px; border-radius: 24px; background: rgba(255,255,255,.7); font-weight: 750; color: #77736c; align-self: start; }
+
+.presBars { display: grid; gap: 10px; }
+.presBar { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; align-items: baseline; border: 0; background: transparent; padding: 4px 6px; margin: 0 -6px; border-radius: 10px; text-align: left; font: inherit; color: inherit; animation: presRise .6s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d); transition: opacity .25s ease, background .2s ease; }
+button.presBar { cursor: pointer; }
+button.presBar:hover { background: rgba(17,17,17,.04); }
+.presBar.dimmed { opacity: .35; }
+.presBar.selected { background: rgba(17,17,17,.06); }
+.presBarLabel { font-size: 13.5px; font-weight: 800; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.25; }
+.presBarValue { font-size: 13.5px; font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.presBarValue small { margin-left: 6px; font-size: 11.5px; color: #a39e95; font-weight: 800; }
+.presBarTrack { grid-column: 1 / -1; height: 8px; border-radius: 8px; background: rgba(17,17,17,.06); overflow: hidden; }
+.presBarTrack i { display: block; height: 100%; width: var(--w); border-radius: 8px; background: var(--c); transform-origin: left; animation: presGrow 1.1s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d); }
+.presBig .presBarTrack { background: rgba(255,255,255,.12); }
+@keyframes presGrow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+.presColumns { display: flex; align-items: stretch; gap: 8px; height: calc(100% - 34px); min-height: 220px; }
+.presColumn { flex: 1; display: grid; grid-template-rows: auto 1fr auto; gap: 6px; border: 0; background: transparent; padding: 0; cursor: default; font: inherit; color: inherit; min-width: 0; }
+.presColumnValue { font-size: 12px; font-weight: 900; text-align: center; opacity: 0; transform: translateY(6px); transition: .2s ease; font-variant-numeric: tabular-nums; }
+.presColumn.hover .presColumnValue, .presColumn.peak .presColumnValue { opacity: 1; transform: none; }
+.presColumnBar { position: relative; display: flex; align-items: flex-end; border-radius: 12px; background: rgba(17,17,17,.035); overflow: hidden; }
+.presColumnBar i { display: block; width: 100%; height: var(--h); border-radius: 12px; background: linear-gradient(180deg, var(--c), color-mix(in srgb, var(--c) 55%, #fff)); transform-origin: bottom; animation: presGrowUp 1s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d); transition: filter .2s ease; }
+.presColumn.hover .presColumnBar i { filter: brightness(.85) saturate(1.3); }
+.presColumnLabel { font-size: clamp(9.5px, .8vw, 11.5px); font-weight: 800; color: #8a867f; text-align: center; text-transform: capitalize; overflow: hidden; white-space: nowrap; }
+@keyframes presGrowUp { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+
+.presMapCard { padding: 0; position: relative; overflow: hidden; display: flex; flex-direction: column; }
+.presMap { position: relative; flex: 1; min-height: 0; }
+.presMapCanvas { position: absolute; inset: 0; background: #eef0f2; }
+.presMapError { position: absolute; inset: auto 16px 16px; background: #fff; padding: 10px 14px; border-radius: 12px; font-weight: 700; font-size: 13px; }
+.presMapHint { position: absolute; left: 16px; top: 14px; z-index: 500; margin: 0; padding: 8px 12px; border-radius: 999px; background: rgba(17,17,17,.85); color: #fff; font-size: 12px; font-weight: 800; pointer-events: none; }
+.presInscMap { padding: 14px; }
+.presInscMap .inscMapWrap { height: 100%; display: flex; flex-direction: column; }
+.presInscMap .inscMap { height: auto; flex: 1; min-height: 300px; }
+.presTooltip { font-family: Montserrat, Arial, sans-serif; font-size: 12.5px; border-radius: 10px; padding: 8px 10px; }
+.presSide { display: flex; flex-direction: column; }
+.presBack { align-self: flex-start; border: 0; background: #f4f2ee; border-radius: 999px; padding: 7px 12px; font-weight: 850; font-size: 12px; cursor: pointer; margin-bottom: 12px; }
+.presBack:hover { background: #111; color: #fff; }
+.presDistrictDetail { animation: presRise .45s ease both; }
+.presDistrictDetail h3 { font-size: 22px; margin-bottom: 4px; }
+.presDistrictDetail > small { font-size: 13px; font-weight: 700; color: #77736c; }
+
+.presTile { background: rgba(255,255,255,.85); border: 1px solid rgba(17,17,17,.06); border-radius: 22px; padding: 18px 20px; display: grid; gap: 4px; box-shadow: 0 18px 50px -30px rgba(17,17,17,.25); }
+.presTile span { font-size: 12px; font-weight: 850; letter-spacing: .1em; text-transform: uppercase; color: #8a867f; }
+.presTile strong { font-size: clamp(28px, 3.2vw, 52px); font-weight: 950; letter-spacing: -.05em; line-height: 1; font-variant-numeric: tabular-nums; }
+.presTile small { font-size: 12.5px; color: #8a867f; font-weight: 700; }
+.presTile.main { background: #111; color: #fff; border-color: #111; }
+.presTile.main span, .presTile.main small { color: rgba(255,255,255,.65); }
+
+.presQuotes { display: grid; gap: 14px; align-content: start; }
+.presQuotes h3 { margin-bottom: 0; }
+.presQuotes figure { margin: 0; padding: 14px 16px; border-radius: 16px; background: #f6f4f0; border-left: 4px solid #ff6392; }
+.presQuotes blockquote { margin: 0 0 6px; font-size: 15px; font-weight: 800; line-height: 1.3; letter-spacing: -.01em; }
+.presQuotes figcaption { font-size: 12px; color: #77736c; font-weight: 700; }
+
+.presCover { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 4vh; padding: 0 2vw 2vh; }
+.presCoverTop { display: flex; justify-content: space-between; align-items: center; }
+.presCoverLogo { width: 86px; }
+.presCoverTitle { margin: 0; font-size: clamp(54px, 8.2vw, 148px); line-height: .9; font-weight: 950; letter-spacing: -.065em; }
+.presCoverTitle em { font-style: normal; background: linear-gradient(90deg, #5aa9e6, #ff6392 60%, #cdb4db); -webkit-background-clip: text; background-clip: text; color: transparent; background-size: 200% 100%; animation: presShine 8s ease-in-out infinite alternate; }
+@keyframes presShine { to { background-position: 100% 0; } }
+.presCoverTiles { display: grid; grid-template-columns: 1.4fr repeat(3, 1fr); gap: 16px; }
+.presCoverTiles .presTile.main strong { font-size: clamp(40px, 4.6vw, 76px); }
+.presEnd { align-items: center; text-align: center; }
+.presEndLogo { width: 120px; }
+.presEndLine { font-size: clamp(18px, 1.8vw, 26px); font-weight: 700; color: #55524c; margin: 0; }
+.presEndLine b { color: #111; font-weight: 950; font-variant-numeric: tabular-nums; }
+
+.presOverview { position: absolute; inset: 0; z-index: 30; background: rgba(247,246,242,.94); backdrop-filter: blur(16px); padding: 28px 34px; overflow: auto; animation: presFadeIn .3s ease both; }
+.presOverview header { display: flex; align-items: baseline; gap: 14px; margin-bottom: 24px; }
+.presOverview h2 { margin: 0; font-size: 28px; font-weight: 900; letter-spacing: -.03em; }
+.presOverview header span { color: #8a867f; font-weight: 750; margin-right: auto; }
+.presOverviewGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.presThumb { aspect-ratio: 16 / 10; border: 1px solid rgba(17,17,17,.08); border-radius: 20px; background: #fff; padding: 18px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; cursor: pointer; font: inherit; color: inherit; animation: presRise .5s ease both; animation-delay: var(--d); transition: transform .2s ease, box-shadow .2s ease; position: relative; overflow: hidden; }
+.presThumb::after { content: ""; position: absolute; right: -40px; bottom: -40px; width: 140px; height: 140px; border-radius: 50%; background: radial-gradient(circle, rgba(162,210,255,.7), transparent 70%); }
+.presThumb:hover { transform: translateY(-3px); box-shadow: 0 20px 40px -24px rgba(17,17,17,.4); }
+.presThumb.current { outline: 3px solid #ff6392; }
+.presThumb > span, .presThumb > strong { position: relative; z-index: 1; }
+.presThumbNum { font-size: 40px; font-weight: 950; letter-spacing: -.05em; line-height: 1; color: #e4e1db; }
+.presThumbSection { font-size: 11px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; color: #ff6392; margin-top: auto; }
+.presThumb strong { font-size: 17px; font-weight: 900; letter-spacing: -.02em; }
+
+.presHelp { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(17,17,17,.35); animation: presFadeIn .2s ease both; }
+.presHelp > div { background: #fff; border-radius: 24px; padding: 26px 30px; min-width: 340px; box-shadow: 0 30px 80px -30px rgba(0,0,0,.5); }
+.presHelp h3 { margin: 0 0 14px; font-size: 20px; font-weight: 900; }
+.presHelp dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 0; }
+.presHelp dt { font-weight: 900; font-size: 13px; background: #f4f2ee; border-radius: 8px; padding: 3px 8px; justify-self: start; }
+.presHelp dd { margin: 0; font-weight: 700; font-size: 14px; align-self: center; }
+.presHelp p { margin: 16px 0 0; font-size: 13px; }
+
+.presLaser { position: fixed; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: #ff2d55; box-shadow: 0 0 0 4px rgba(255,45,85,.25), 0 0 24px 8px rgba(255,45,85,.55); pointer-events: none; z-index: 3000; }
+
+@media (max-width: 1100px) {
+  .presRoot { grid-template-columns: 0 1fr; }
+  .presNav { display: none; }
+  .presGridHero, .presGridProgram, .presGridMap, .presGridPress { grid-template-columns: 1fr; }
+  .presGridFour, .presStatRow, .presCoverTiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .presViewport { overflow: auto; }
+  .presMapCard { min-height: 420px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .presRoot *, .presRoot *::before, .presRoot *::after { animation-duration: .01ms !important; animation-delay: 0ms !important; transition: none !important; }
+}
 `;
 
 

@@ -71,7 +71,7 @@ export default async function handler(req, res) {
   // Si tot ha anat bé, Vercel en guarda una còpia 5 minuts i la pot servir fins a 1 dia mentre refresca.
   res.setHeader(
     "Cache-Control",
-    ok && body.resum && body.proposta ? "s-maxage=300, stale-while-revalidate=86400" : "no-store, max-age=0"
+    ok && body.resum && body.proposta ? "s-maxage=900, stale-while-revalidate=86400" : "no-store, max-age=0"
   );
 
   return res.status(ok ? 200 : 502).json(body);
