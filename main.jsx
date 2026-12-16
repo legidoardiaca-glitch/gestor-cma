@@ -5133,14 +5133,6 @@ function InscripcionsView({ inscripcions }) {
 }
 
 
-function normalizeClippingStatus(value) {
-  const text = String(value || "pendent").toLowerCase();
-  if (text.includes("valid")) return "validat";
-  if (text.includes("descart")) return "descartat";
-  if (text.includes("revis")) return "revisat";
-  return "pendent";
-}
-
 async function loadClippingTable(table, select) {
   if (!CLIPPING_SUPABASE_URL || !CLIPPING_SUPABASE_KEY) {
     throw new Error("Falten les variables VITE_CLIPPING_SUPABASE_URL i VITE_CLIPPING_SUPABASE_KEY.");
@@ -5171,38 +5163,212 @@ async function loadClippingTable(table, select) {
   return rows;
 }
 
-function summarizeClipping(reculls, impacts) {
-  const statusCounts = impacts.reduce((acc, impact) => {
-    const status = normalizeClippingStatus(impact.status);
-    acc[status] = (acc[status] || 0) + 1;
-    return acc;
-  }, {});
+// ===== Clipping · mateixes dades i criteris que l'app clipping-capitalitat =====
 
-  const mediaTypeCounts = impacts.reduce((acc, impact) => {
-    const key = impact.media_type || "Pendent de classificar";
-    acc[key] = (acc[key] || 0) + 1;
-    return acc;
-  }, {});
+const CLIPPING_ESTATS = {
+  pendent: "Per revisar",
+  revisat: "Automàtica",
+  validat: "Revisada",
+  arxivat: "Descartada",
+};
+const CLIPPING_COMPTEN = "__compten";
+const CLIPPING_TIPUS = { PREMSA: "Premsa", ONLINE: "Online", TV: "TV", RADIO: "Ràdio", REVISTA: "Revista", PENDENT: "Sense tipus" };
+const CLIPPING_IMPORTANCIA = { alta: "Alta", mitjana: "Mitjana", baixa: "Baixa" };
+const CLIPPING_MESOS = ["gener", "febrer", "març", "abril", "maig", "juny", "juliol", "agost", "setembre", "octubre", "novembre", "desembre"];
+const CLIPPING_PREFIX_MES = { gen: 0, ene: 0, jan: 0, feb: 1, mar: 2, abr: 3, apr: 3, mai: 4, may: 4, jun: 5, jul: 6, ago: 7, aug: 7, set: 8, sep: 8, oct: 9, nov: 10, des: 11, dic: 11, dec: 11 };
 
-  const mediaNameCounts = impacts.reduce((acc, impact) => {
-    const key = impact.media_name || "Pendent de revisar";
-    acc[key] = (acc[key] || 0) + 1;
-    return acc;
-  }, {});
+/** Compten als informes les notícies classificades (automàticament o per una persona), com a l'app. */
+function clippingCompta(impact) {
+  return impact.status === "revisat" || impact.status === "validat";
+}
 
-  return {
-    totalReculls: reculls.length,
-    totalImpacts: impacts.length,
-    pending: statusCounts.pendent || 0,
-    validats: statusCounts.validat || 0,
-    revisats: statusCounts.revisat || 0,
-    descartats: statusCounts.descartat || 0,
-    statusCounts,
-    mediaTypeCounts,
-    mediaNameCounts,
-    latestReculls: reculls.slice(0, 6),
-    latestImpacts: impacts.slice(0, 10),
+function clippingEstatLabel(status) {
+  return CLIPPING_ESTATS[status] || "Per revisar";
+}
+
+function netejaTitolRecull(title) {
+  return String(title ?? "")
+    .replace(/\b([ld])_(?=\w)/gi, "$1'")
+    .replace(/_/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function periodeDeTitolRecull(titol, referencia = new Date()) {
+  const text = netejaTitolRecull(titol)
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[’‘´`]/g, "'")
+    .replace(/(\d)([a-z])/g, "$1 $2")
+    .replace(/\s+/g, " ")
+    .trim();
+  const match = text.match(
+    /(?:l')?(\d{1,2})(?:\s+(?:de |d')?([a-z]{3,}))?\s+(?:al|a|fins al|fins a)\s+(?:l')?(\d{1,2})\s+(?:de |d')?([a-z]{3,})(?:\s+(?:de |del )?(\d{4}))?/,
+  );
+  if (!match) return null;
+  const mesDe = (paraula) => (paraula ? CLIPPING_PREFIX_MES[paraula.slice(0, 3)] : undefined);
+  const dia1 = Number(match[1]);
+  const dia2 = Number(match[3]);
+  const mes2 = mesDe(match[4]);
+  if (mes2 === undefined) return null;
+  let mes1 = mesDe(match[2]) ?? mes2;
+  if (match[2] === undefined && dia1 > dia2) mes1 = (mes2 + 11) % 12;
+  let any = match[5] ? Number(match[5]) : referencia.getFullYear();
+  if (!match[5]) {
+    const limit = new Date(referencia.getTime() + 45 * 24 * 3600 * 1000);
+    if (new Date(any, mes2, dia2) > limit) any -= 1;
+  }
+  const fi = new Date(any, mes2, dia2);
+  const inici = new Date(mes1 > mes2 ? any - 1 : any, mes1, dia1);
+  if (Number.isNaN(inici.getTime()) || Number.isNaN(fi.getTime()) || dia1 > 31 || dia2 > 31) return null;
+  return { inici, fi };
+}
+
+function periodeRecull(recull) {
+  const dataDb = (value) => {
+    const match = String(value ?? "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null;
   };
+  const inici = dataDb(recull.period_start);
+  const fi = dataDb(recull.period_end);
+  if (inici && fi) return { inici, fi };
+  return periodeDeTitolRecull(recull.title, recull.created_at ? new Date(recull.created_at) : new Date());
+}
+
+function etiquetaPeriodeRecull({ inici, fi }) {
+  const deMes = (mes) => (/^[aeiou]/.test(CLIPPING_MESOS[mes]) ? `d’${CLIPPING_MESOS[mes]}` : `de ${CLIPPING_MESOS[mes]}`);
+  const del = (dia) => (dia === 1 || dia === 11 ? `De l’${dia}` : `Del ${dia}`);
+  const al = (dia) => (dia === 1 || dia === 11 ? `a l’${dia}` : `al ${dia}`);
+  if (inici.getMonth() === fi.getMonth() && inici.getFullYear() === fi.getFullYear()) {
+    return `${del(inici.getDate())} ${al(fi.getDate())} ${deMes(fi.getMonth())}`;
+  }
+  return `${del(inici.getDate())} ${deMes(inici.getMonth())} ${al(fi.getDate())} ${deMes(fi.getMonth())}`;
+}
+
+/** Prepara els reculls com a l'app: nom pel període, mes i ordre del més recent al més antic. */
+function prepareClippingReculls(rows) {
+  const reculls = rows.map((recull) => {
+    const periode = periodeRecull(recull);
+    const mes = periode ? `${periode.inici.getFullYear()}-${String(periode.inici.getMonth() + 1).padStart(2, "0")}` : "";
+    return {
+      ...recull,
+      periode,
+      nom: periode ? etiquetaPeriodeRecull(periode) : netejaTitolRecull(recull.title) || "Recull sense títol",
+      mes,
+      ordre: periode ? periode.inici.getTime() : null,
+    };
+  });
+  reculls.sort((a, b) => {
+    if (a.ordre !== b.ordre) {
+      if (a.ordre === null) return 1;
+      if (b.ordre === null) return -1;
+      return b.ordre - a.ordre;
+    }
+    return String(b.created_at || "").localeCompare(String(a.created_at || ""));
+  });
+  const vegades = reculls.reduce((acc, recull) => ({ ...acc, [recull.nom]: (acc[recull.nom] || 0) + 1 }), {});
+  reculls.forEach((recull) => {
+    if (vegades[recull.nom] > 1 && recull.created_at) {
+      recull.nom = `${recull.nom} · importat el ${new Date(recull.created_at).toLocaleDateString("ca-ES")}`;
+    }
+  });
+  return reculls;
+}
+
+function decodeClippingText(value) {
+  return String(value ?? "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function clippingNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 0;
+}
+
+/** Valor econòmic: AVE (premsa, ràdio, TV) + valor online mensual. Abast: lectors, oients i audiència online mensual. */
+function prepareClippingImpacts(rows, reculls) {
+  const recullById = new Map(reculls.map((recull) => [recull.id, recull]));
+  return rows
+    .filter((impact) => impact.campaign !== "Sistema")
+    .map((impact) => {
+      const recull = recullById.get(impact.recull_id);
+      return {
+        ...impact,
+        title: decodeClippingText(impact.title),
+        estatLabel: clippingEstatLabel(impact.status),
+        compta: clippingCompta(impact),
+        tipusLabel: CLIPPING_TIPUS[impact.media_type] || "Sense tipus",
+        importanciaLabel: CLIPPING_IMPORTANCIA[impact.importance] || "Mitjana",
+        campanya: impact.campaign || "Sense campanya",
+        mitja: impact.media_name || "Pendent de revisar",
+        territori: impact.territory || "—",
+        idioma: impact.language || "—",
+        recullNom: recull?.nom || "Recull importat",
+        mes: recull?.mes || "",
+        valor: clippingNumber(impact.ave) + clippingNumber(impact.economic_monthly),
+        abast: clippingNumber(impact.ots) + clippingNumber(impact.amd) + clippingNumber(impact.audience_monthly),
+      };
+    });
+}
+
+const CLIPPING_FILTER_DIMENSIONS = [
+  { key: "estat", label: "Estat", get: (row) => row.estatLabel },
+  { key: "recull", label: "Recull", get: (row) => row.recullNom },
+  { key: "mes", label: "Mes", get: (row) => row.mes || "Sense data", display: (value) => (value === "Sense data" ? value : formatMonth(value)) },
+  { key: "campanya", label: "Campanya", get: (row) => row.campanya },
+  { key: "tipus", label: "Tipus de mitjà", get: (row) => row.tipusLabel },
+  { key: "mitja", label: "Mitjà", get: (row) => row.mitja },
+  { key: "importancia", label: "Importància", get: (row) => row.importanciaLabel },
+  { key: "territori", label: "Territori", get: (row) => row.territori },
+  { key: "idioma", label: "Idioma", get: (row) => row.idioma },
+];
+const CLIPPING_DIMENSION_BY_KEY = Object.fromEntries(CLIPPING_FILTER_DIMENSIONS.map((dimension) => [dimension.key, dimension]));
+
+function matchesClippingFilters(row, filters, skipKey) {
+  return CLIPPING_FILTER_DIMENSIONS.every(({ key, get }) => {
+    if (key === skipKey) return true;
+    const value = filters[key];
+    if (!value) return true;
+    if (key === "estat" && value === CLIPPING_COMPTEN) return row.compta;
+    return get(row) === value;
+  });
+}
+
+function measureClipping(rows, metric) {
+  if (metric === "valor") return rows.reduce((sum, row) => sum + row.valor, 0);
+  if (metric === "abast") return rows.reduce((sum, row) => sum + row.abast, 0);
+  return rows.length;
+}
+
+function groupClipping(rows, dimensionKey, metric) {
+  const dimension = CLIPPING_DIMENSION_BY_KEY[dimensionKey];
+  const groups = new Map();
+  rows.forEach((row) => {
+    const key = dimension.get(row) || "—";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  });
+  return Array.from(groups.entries())
+    .map(([key, groupRows]) => ({ key, value: measureClipping(groupRows, metric) }))
+    .filter((item) => item.value > 0)
+    .sort((a, b) => b.value - a.value);
+}
+
+function formatClippingValue(value, metric) {
+  if (metric === "valor") return value.toLocaleString("ca-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+  if (metric === "abast") {
+    if (value >= 1_000_000) return `${(Math.round(value / 100_000) / 10).toLocaleString("ca-ES")} M`;
+    if (value >= 10_000) return `${Math.round(value / 1000).toLocaleString("ca-ES")} mil`;
+  }
+  return value.toLocaleString("ca-ES");
 }
 
 // ===== Inscripcions · procedència i perfil amb filtres creuats =====
@@ -5251,16 +5417,17 @@ function groupInscripcions(rows, getKey, metric) {
     .sort((a, b) => b.value - a.value);
 }
 
-function formatShare(value, total, mode) {
+function formatShare(value, total, mode, formatValue = (number) => number.toLocaleString("ca-ES")) {
   const pct = total > 0 ? (value / total) * 100 : 0;
   const pctText = `${pct.toLocaleString("ca-ES", { maximumFractionDigits: pct < 10 ? 1 : 0 })}%`;
   if (mode === "pct") return pctText;
-  if (mode === "n") return value.toLocaleString("ca-ES");
-  return `${pctText} · ${value.toLocaleString("ca-ES")}`;
+  if (mode === "n") return formatValue(value);
+  return `${pctText} · ${formatValue(value)}`;
 }
 
-function InscripcionsBarsCard({ title, dimensionKey, items, total, selected, onSelect, mode, limit = 10, labelFor = (key) => key, tone = "blue" }) {
+function InscripcionsBarsCard({ title, dimensionKey, items: rawItems, total, selected, onSelect, mode, limit = 10, labelFor = (key) => key, tone = "blue", formatValue, sortItems }) {
   const [expanded, setExpanded] = useState(false);
+  const items = sortItems ? sortItems(rawItems) : rawItems;
   const visible = expanded ? items : items.slice(0, limit);
   const max = Math.max(...items.map((item) => item.value), 1);
 
@@ -5283,10 +5450,10 @@ function InscripcionsBarsCard({ title, dimensionKey, items, total, selected, onS
               key={item.key}
               className={`inscBar ${isSelected ? "selected" : ""} ${selected && !isSelected ? "dimmed" : ""}`}
               onClick={() => onSelect(dimensionKey, isSelected ? "" : item.key)}
-              title={`${labelFor(item.key)} · ${formatShare(item.value, total, "both")}`}
+              title={`${labelFor(item.key)} · ${formatShare(item.value, total, "both", formatValue)}`}
             >
               <span className="inscBarLabel">{labelFor(item.key)}</span>
-              <span className="inscBarValue">{formatShare(item.value, total, mode)}</span>
+              <span className="inscBarValue">{formatShare(item.value, total, mode, formatValue)}</span>
               <span className={`inscBarTrack ${tone}`}><i style={{ width: `${(item.value / max) * 100}%` }} /></span>
             </button>
           );
@@ -5644,100 +5811,285 @@ function ClippingView() {
   const [error, setError] = useState("");
   const [reculls, setReculls] = useState([]);
   const [impacts, setImpacts] = useState([]);
+  const [updatedAt, setUpdatedAt] = useState(null);
+  const [filters, setFilters] = useState({ estat: CLIPPING_COMPTEN });
+  const [metric, setMetric] = useState("noticies");
+  const [mode, setMode] = useState("both");
 
-  async function loadClipping() {
+  const loadClipping = useCallback(async () => {
     setLoading(true);
     setError("");
-
     try {
-      const [nextReculls, nextImpacts] = await Promise.all([
-        loadClippingTable("press_reculls", "id,title,total_pages,status,created_at,pdf_file_url"),
-        loadClippingTable("press_impacts", "id,recull_id,title,media_type,media_name,status,published_at,page_image_url,created_at,importance"),
+      const [recullRows, impactRows] = await Promise.all([
+        loadClippingTable("press_reculls", "id,title,period_start,period_end,total_pages,status,created_at,pdf_file_url"),
+        loadClippingTable(
+          "press_impacts",
+          "id,recull_id,title,media_type,media_name,status,published_at,campaign,territory,language,importance,ave,economic_monthly,ots,amd,audience_monthly,url,created_at",
+        ),
       ]);
-
-      setReculls(nextReculls);
-      setImpacts(nextImpacts);
+      const preparedReculls = prepareClippingReculls(recullRows);
+      setReculls(preparedReculls);
+      setImpacts(prepareClippingImpacts(impactRows, preparedReculls));
+      setUpdatedAt(new Date());
     } catch (err) {
       console.error(err);
       setError(err.message || "No s'han pogut carregar les dades del clipping.");
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     loadClipping();
+  }, [loadClipping]);
+
+  const setFilter = useCallback((key, value) => {
+    setFilters((current) => {
+      const next = { ...current };
+      if (value) next[key] = value;
+      else delete next[key];
+      return next;
+    });
   }, []);
 
-  const summary = useMemo(() => summarizeClipping(reculls, impacts), [reculls, impacts]);
+  const filtered = useMemo(() => impacts.filter((row) => matchesClippingFilters(row, filters)), [impacts, filters]);
+  const pendentsSeleccio = useMemo(
+    () => impacts.filter((row) => row.status === "pendent" && matchesClippingFilters(row, filters, "estat")).length,
+    [impacts, filters],
+  );
+
+  const kpis = useMemo(() => {
+    const valor = measureClipping(filtered, "valor");
+    const abast = measureClipping(filtered, "abast");
+    const altes = filtered.filter((row) => row.importance === "alta").length;
+    const mitjans = new Set(filtered.map((row) => row.mitja)).size;
+    return { noticies: filtered.length, valor, abast, altes, mitjans };
+  }, [filtered]);
+
+  const groupsFor = (key) => {
+    const rowsForCard = impacts.filter((row) => matchesClippingFilters(row, filters, key));
+    return { items: groupClipping(rowsForCard, key, metric), total: measureClipping(rowsForCard, metric) };
+  };
+
+  const metricLabel = { noticies: "notícies", valor: "valor publicitari", abast: "audiència" }[metric];
+  const formatValue = (value) => formatClippingValue(value, metric);
+
+  const dimensionCard = (key, title, extra = {}) => {
+    const { items, total } = groupsFor(key);
+    return (
+      <InscripcionsBarsCard
+        key={key}
+        title={title}
+        dimensionKey={key}
+        items={items}
+        total={total}
+        selected={filters[key] && filters[key] !== CLIPPING_COMPTEN ? filters[key] : ""}
+        onSelect={setFilter}
+        mode={mode}
+        formatValue={formatValue}
+        labelFor={CLIPPING_DIMENSION_BY_KEY[key].display || ((value) => value)}
+        {...extra}
+      />
+    );
+  };
+
+  const activeFilters = Object.entries(filters).filter(([, value]) => value);
+  const destacades = useMemo(() => [...filtered].sort((a, b) => b.valor - a.valor).slice(0, 10), [filtered]);
+  const recullsAmbNoticies = useMemo(() => {
+    const perRecull = new Map();
+    impacts.forEach((row) => {
+      if (!row.compta) return;
+      const entry = perRecull.get(row.recull_id) || { noticies: 0, valor: 0 };
+      entry.noticies += 1;
+      entry.valor += row.valor;
+      perRecull.set(row.recull_id, entry);
+    });
+    return reculls.map((recull) => ({ ...recull, ...(perRecull.get(recull.id) || { noticies: 0, valor: 0 }) }));
+  }, [reculls, impacts]);
 
   return (
-    <>
+    <div className="inscView clippingView">
       <Top
         title="Clipping / Premsa"
-        subtitle="Seguiment dels reculls i impactes de premsa importats a la plataforma de clipping."
+        subtitle={`Notícies dels reculls de premsa, llegides directament de l'app de clipping amb els seus criteris${updatedAt ? ` · actualitzat a les ${updatedAt.toLocaleTimeString("ca-ES", { hour: "2-digit", minute: "2-digit" })}` : ""}.`}
       >
         <div className="dashboardTopControls">
           {CLIPPING_APP_URL && (
             <a className="externalLink" href={CLIPPING_APP_URL} target="_blank" rel="noreferrer">
-              Obrir clipping complet →
+              Obrir l'app de clipping →
             </a>
           )}
-          <button type="button" onClick={loadClipping}>Actualitzar</button>
+          <button type="button" onClick={loadClipping} disabled={loading}>{loading ? "Carregant..." : "Actualitzar"}</button>
         </div>
       </Top>
 
       {error && <div className="notice">⚠ {error}</div>}
-      {loading ? (
+      {loading && !impacts.length ? (
         <div className="notice">Carregant dades del clipping...</div>
       ) : (
         <>
-          <div className="stats dashboardStats">
-            <KpiCard icon="PDF" tone="blue" label="Reculls" value={summary.totalReculls} />
-            <KpiCard icon="📰" tone="green" label="Impactes" value={summary.totalImpacts} />
-            <KpiCard icon="⏳" tone="yellow" label="Pendents" value={summary.pending} />
-            <KpiCard icon="✓" tone="purple" label="Validats" value={summary.validats} />
-            <KpiCard icon="×" tone="peach" label="Descartats" value={summary.descartats} />
+          <div className="inscFilterPanel">
+            <div className="inscFilterSelects">
+              <label>
+                <span>Estat</span>
+                <select value={filters.estat || ""} onChange={(event) => setFilter("estat", event.target.value)}>
+                  <option value={CLIPPING_COMPTEN}>Classificades (compten a l'informe)</option>
+                  <option value="">Totes</option>
+                  {Object.values(CLIPPING_ESTATS).map((label) => (
+                    <option key={label} value={label}>{label}</option>
+                  ))}
+                </select>
+              </label>
+              {["recull", "campanya", "tipus", "mitja", "importancia", "territori", "idioma"].map((key) => {
+                const dimension = CLIPPING_DIMENSION_BY_KEY[key];
+                const options = key === "recull"
+                  ? reculls.map((recull) => recull.nom)
+                  : groupClipping(impacts.filter((row) => matchesClippingFilters(row, filters, key)), key, "noticies").map((item) => item.key);
+                return (
+                  <label key={key}>
+                    <span>{dimension.label}</span>
+                    <select value={filters[key] || ""} onChange={(event) => setFilter(key, event.target.value)}>
+                      <option value="">Tots</option>
+                      {options.map((option) => (
+                        <option key={option} value={option}>{option}</option>
+                      ))}
+                    </select>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="inscFilterRow">
+              <div className="inscSegment" role="group" aria-label="Què es compta">
+                <span>Comptar</span>
+                {[
+                  ["noticies", "Notícies"],
+                  ["valor", "Valor publicitari"],
+                  ["abast", "Audiència"],
+                ].map(([id, label]) => (
+                  <button key={id} type="button" className={metric === id ? "active" : ""} onClick={() => setMetric(id)}>{label}</button>
+                ))}
+              </div>
+              <div className="inscSegment" role="group" aria-label="Vista">
+                <span>Vista</span>
+                {[
+                  ["both", "% i nº"],
+                  ["pct", "%"],
+                  ["n", "Nº"],
+                ].map(([id, label]) => (
+                  <button key={id} type="button" className={mode === id ? "active" : ""} onClick={() => setMode(id)}>{label}</button>
+                ))}
+              </div>
+            </div>
+
+            <div className="inscActive">
+              <span>
+                Mostrant <b>{filtered.length.toLocaleString("ca-ES")}</b> de {impacts.length.toLocaleString("ca-ES")} notícies · Clica una barra per filtrar
+              </span>
+              {activeFilters.map(([key, value]) => {
+                const dimension = CLIPPING_DIMENSION_BY_KEY[key];
+                const label = value === CLIPPING_COMPTEN ? "Classificades" : dimension?.display ? dimension.display(value) : value;
+                return (
+                  <button key={key} type="button" className="inscChip" onClick={() => setFilter(key, "")}>
+                    {dimension?.label}: {label} <b>×</b>
+                  </button>
+                );
+              })}
+              {activeFilters.length > 1 && (
+                <button type="button" className="inscChip clear" onClick={() => setFilters({})}>Netejar tot</button>
+              )}
+            </div>
           </div>
 
-          <div className="dashboardChartsGrid">
-            <TypeDonut title="Estat dels impactes" data={summary.statusCounts} />
-            <TypeDonut title="Tipus de mitjà" data={summary.mediaTypeCounts} />
-            <CompactRankList title="Mitjans amb més impactes" data={summary.mediaNameCounts} icon="🗞" totalLabel="Top mitjans" />
+          {pendentsSeleccio > 0 && filters.estat === CLIPPING_COMPTEN && (
+            <div className="notice clippingPending">
+              <b>{pendentsSeleccio.toLocaleString("ca-ES")}</b> {pendentsSeleccio === 1 ? "notícia està" : "notícies estan"} per revisar a l'app de clipping i encara no {pendentsSeleccio === 1 ? "compta" : "compten"}.
+              {CLIPPING_APP_URL && <> <a href={CLIPPING_APP_URL} target="_blank" rel="noreferrer">Revisar-les →</a></>}
+            </div>
+          )}
 
-            <section className="chartCard">
-              <div className="chartCardHeader">
-                <div className="chartTitle"><span>PDF</span><h2>Últims reculls importats</h2></div>
-                <span className="chartTotal">{summary.latestReculls.length} reculls</span>
-              </div>
-              <div className="miniRows">
-                {summary.latestReculls.map((recull) => (
-                  <span key={recull.id}>
-                    <strong>{recull.title || "Recull sense títol"}</strong> · {recull.total_pages || "—"} pàgines · {formatCompactDate(String(recull.created_at || "").slice(0, 10))}
-                  </span>
+          <div className="inscKpis">
+            <div className="inscKpi main"><span>Notícies</span><strong>{kpis.noticies.toLocaleString("ca-ES")}</strong><small>{kpis.mitjans.toLocaleString("ca-ES")} mitjans diferents</small></div>
+            <div className="inscKpi"><span>Valor publicitari</span><strong>{formatClippingValue(kpis.valor, "valor")}</strong><small>AVE premsa, ràdio i TV + online mensual</small></div>
+            <div className="inscKpi"><span>Audiència acumulada</span><strong>{formatClippingValue(kpis.abast, "abast")}</strong><small>lectors, oients i audiència online</small></div>
+            <div className="inscKpi"><span>Importància alta</span><strong>{kpis.noticies ? Math.round((kpis.altes / kpis.noticies) * 100) : 0}%</strong><small>{kpis.altes.toLocaleString("ca-ES")} notícies</small></div>
+            <div className="inscKpi"><span>Reculls</span><strong>{reculls.length.toLocaleString("ca-ES")}</strong><small>importats a l'app</small></div>
+          </div>
+
+          <div className="inscCardsGrid">
+            {dimensionCard("tipus", "Per tipus de mitjà")}
+            {dimensionCard("campanya", "Per campanya", { tone: "pink" })}
+            {dimensionCard("mitja", "Mitjans amb més notícies", { tone: "purple" })}
+            {dimensionCard("importancia", "Per importància", { tone: "yellow" })}
+            {dimensionCard("territori", "Per territori", { tone: "green" })}
+            {dimensionCard("idioma", "Per idioma")}
+          </div>
+
+          <div className="inscCardsGrid two">
+            {dimensionCard("mes", `Evolució per mes (${metricLabel})`, {
+              limit: 24,
+              sortItems: (items) => [...items].sort((a, b) => a.key.localeCompare(b.key)),
+            })}
+            {(() => {
+              const { items, total } = groupsFor("estat");
+              return (
+                <InscripcionsBarsCard
+                  title="Estat a l'app de clipping"
+                  dimensionKey="estat"
+                  items={items}
+                  total={total}
+                  selected={filters.estat && filters.estat !== CLIPPING_COMPTEN ? filters.estat : ""}
+                  onSelect={setFilter}
+                  mode={mode}
+                  formatValue={formatValue}
+                  tone="pink"
+                />
+              );
+            })()}
+          </div>
+
+          <div className="inscCardsGrid two">
+            <section className="inscBarsCard">
+              <header><h3>Notícies amb més valor</h3><span>{destacades.length} notícies</span></header>
+              <ol className="clippingTopList">
+                {destacades.map((row) => (
+                  <li key={row.id}>
+                    <div>
+                      {row.url ? <a href={row.url} target="_blank" rel="noreferrer"><b>{row.title || "Notícia sense titular"}</b></a> : <b>{row.title || "Notícia sense titular"}</b>}
+                      <span>{row.mitja} · {row.published_at || "sense data"} · {row.tipusLabel} · {row.campanya}</span>
+                    </div>
+                    <strong>{formatClippingValue(row.valor, "valor")}</strong>
+                  </li>
                 ))}
-                {!summary.latestReculls.length && <div className="notice">Encara no hi ha reculls importats.</div>}
+                {!destacades.length && <p className="inscEmpty">Cap notícia amb aquests filtres.</p>}
+              </ol>
+            </section>
+            <section className="inscBarsCard">
+              <header><h3>Reculls importats</h3><span>{reculls.length} reculls</span></header>
+              <div className="clippingRecullList">
+                {recullsAmbNoticies.map((recull) => (
+                  <button
+                    type="button"
+                    key={recull.id}
+                    className={filters.recull === recull.nom ? "selected" : ""}
+                    onClick={() => setFilter("recull", filters.recull === recull.nom ? "" : recull.nom)}
+                  >
+                    <b>{recull.nom}</b>
+                    <span>{recull.noticies.toLocaleString("ca-ES")} notícies · {formatClippingValue(recull.valor, "valor")} · {recull.total_pages || "—"} pàgines</span>
+                  </button>
+                ))}
+                {!reculls.length && <p className="inscEmpty">Encara no hi ha reculls importats.</p>}
               </div>
             </section>
           </div>
 
-          <section className="chartCard">
-            <div className="chartCardHeader">
-              <div className="chartTitle"><span>▤</span><h2>Últims impactes detectats</h2></div>
-              <span className="chartTotal">{summary.latestImpacts.length} impactes</span>
-            </div>
-            <div className="miniRows">
-              {summary.latestImpacts.map((impact) => (
-                <span key={impact.id}>
-                  <strong>{impact.title || "Impacte pendent de titular"}</strong> · {normalizeClippingStatus(impact.status)} · {impact.media_name || "Pendent de revisar"}
-                </span>
-              ))}
-              {!summary.latestImpacts.length && <div className="notice">Encara no hi ha impactes importats.</div>}
-            </div>
-          </section>
+          <p className="inscFootnote">
+            Dades llegides en directe de la base de dades de l'app de clipping. Igual que a l'informe de l'app, compten les notícies classificades
+            (automàtiques o revisades); les descartades, les que estan per revisar i les de campanya «Sistema» no hi compten.
+          </p>
         </>
       )}
-    </>
+    </div>
   );
 }
 
@@ -17942,6 +18294,27 @@ body, button, input, select, textarea { font-family: Montserrat, Arial, sans-ser
   .inscMapGrid, .inscCardsGrid, .inscCardsGrid.two { grid-template-columns: 1fr; }
 }
 
+
+/* Clipping */
+.clippingPending { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.clippingPending a { font-weight: 850; color: inherit; }
+.clippingTopList { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; counter-reset: top; }
+.clippingTopList li { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: start; padding: 9px 4px; border-bottom: 1px solid #efece6; counter-increment: top; }
+.clippingTopList li::before { content: counter(top); font-weight: 900; color: #a39e95; font-size: 13px; }
+.clippingTopList li:last-child { border-bottom: 0; }
+.clippingTopList li div { display: grid; gap: 3px; min-width: 0; }
+.clippingTopList li b { font-size: 13.5px; line-height: 1.3; }
+.clippingTopList li a { color: inherit; text-decoration: none; }
+.clippingTopList li a:hover b { text-decoration: underline; }
+.clippingTopList li span { font-size: 12px; color: #77736c; font-weight: 650; }
+.clippingTopList li strong { font-size: 13.5px; font-weight: 900; white-space: nowrap; }
+.clippingRecullList { display: grid; gap: 6px; max-height: 520px; overflow: auto; }
+.clippingRecullList button { display: grid; gap: 2px; text-align: left; background: #f7f5f1; border: 1px solid transparent; border-radius: 12px; padding: 10px 12px; cursor: pointer; font: inherit; }
+.clippingRecullList button:hover { border-color: #d9d4cb; }
+.clippingRecullList button.selected { background: #111; color: #fff; }
+.clippingRecullList button b { font-size: 13.5px; }
+.clippingRecullList button span { font-size: 12px; color: #77736c; font-weight: 650; }
+.clippingRecullList button.selected span { color: rgba(255,255,255,.7); }
 `;
 
 
