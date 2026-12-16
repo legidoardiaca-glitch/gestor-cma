@@ -5495,7 +5495,12 @@ function ProcedenciaLeafletMap({ values, zones, selectedZone, onSelectZone, metr
     return () => {
       cancelled = true;
       if (mapRef.current) {
-        mapRef.current.remove();
+        try {
+          mapRef.current.stop();
+          mapRef.current.remove();
+        } catch (error) {
+          console.warn(error);
+        }
         mapRef.current = null;
       }
     };
@@ -6238,14 +6243,19 @@ function PresDistrictMap({ values, selected, onSelect, label = "activitats" }) {
         const bounds = L.geoJSON(geojson).getBounds();
         map.fitBounds(bounds, { padding: [20, 20] });
         mapRef.current = map;
-        setTimeout(() => map.invalidateSize(), 400);
+        setTimeout(() => { if (mapRef.current === map) map.invalidateSize(); }, 400);
         setGeo(geojson);
       })
       .catch((error) => setMapError(error.message || String(error)));
     return () => {
       cancelled = true;
       if (mapRef.current) {
-        mapRef.current.remove();
+        try {
+          mapRef.current.stop();
+          mapRef.current.remove();
+        } catch (error) {
+          console.warn(error);
+        }
         mapRef.current = null;
       }
     };
@@ -6336,14 +6346,19 @@ function PresSpacesMap({ spaces, focus, onFocus }) {
         L.control.zoom({ position: "bottomright" }).addTo(map);
         map.setView([41.395, 2.165], 12.5);
         mapRef.current = map;
-        setTimeout(() => map.invalidateSize(), 400);
+        setTimeout(() => { if (mapRef.current === map) map.invalidateSize(); }, 400);
         setReady(true);
       })
       .catch((error) => setMapError(error.message || String(error)));
     return () => {
       cancelled = true;
       if (mapRef.current) {
-        mapRef.current.remove();
+        try {
+          mapRef.current.stop();
+          mapRef.current.remove();
+        } catch (error) {
+          console.warn(error);
+        }
         mapRef.current = null;
       }
     };
@@ -6945,6 +6960,578 @@ function PresEndSlide({ data, clipping }) {
   );
 }
 
+/* ---------- Diapositives addicionals ---------- */
+
+const PRES_WEEKDAYS = ["Dl", "Dt", "Dc", "Dj", "Dv", "Ds", "Dg"];
+const PRES_WEEKDAYS_LONG = ["dilluns", "dimarts", "dimecres", "dijous", "divendres", "dissabte", "diumenge"];
+
+function presParseDay(value) {
+  const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12) : null;
+}
+
+function presDayKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function presLongDate(key) {
+  const date = presParseDay(key);
+  return date ? date.toLocaleDateString("ca-ES", { weekday: "long", day: "numeric", month: "long" }) : key;
+}
+
+/** Calendari de tot l'any: cada quadret és un dia, més fosc com més activitats. */
+function PresCalendariSlide({ data, index }) {
+  const [selected, setSelected] = useState("");
+  const { weeks, byDay, max, months, activeDays, best, weekdayTotals } = useMemo(() => {
+    const perDay = {};
+    data.passis.forEach((row) => {
+      const date = presParseDay(row.dataInici);
+      if (!date || date.getFullYear() !== 2026) return;
+      const key = presDayKey(date);
+      if (!perDay[key]) perDay[key] = [];
+      perDay[key].push(row);
+    });
+    const start = new Date(2026, 0, 1, 12);
+    const offset = (start.getDay() + 6) % 7;
+    const list = [];
+    const monthStarts = [];
+    for (let day = 0; day < 365; day += 1) {
+      const date = new Date(2026, 0, 1 + day, 12);
+      const position = day + offset;
+      const week = Math.floor(position / 7);
+      if (date.getDate() === 1) monthStarts.push({ week, label: date.toLocaleDateString("ca-ES", { month: "short" }).replace(".", "") });
+      if (!list[week]) list[week] = Array(7).fill(null);
+      list[week][position % 7] = presDayKey(date);
+    }
+    const counts = Object.entries(perDay).map(([key, rowsOfDay]) => [key, rowsOfDay.length]);
+    const bestDay = counts.sort((a, b) => b[1] - a[1])[0] || ["", 0];
+    const weekday = Array(7).fill(0);
+    Object.entries(perDay).forEach(([key, rowsOfDay]) => {
+      weekday[(presParseDay(key).getDay() + 6) % 7] += rowsOfDay.length;
+    });
+    return {
+      weeks: list,
+      byDay: perDay,
+      max: Math.max(1, ...Object.values(perDay).map((rowsOfDay) => rowsOfDay.length)),
+      months: monthStarts,
+      activeDays: Object.keys(perDay).length,
+      best: bestDay,
+      weekdayTotals: weekday.map((value, i) => ({ key: PRES_WEEKDAYS_LONG[i], label: PRES_WEEKDAYS[i], value })),
+    };
+  }, [data.passis]);
+
+  const levels = ["#eef0f3", "#cfe6fb", "#a2d2ff", "#5aa9e6", "#2f7fc1", "#16406f"];
+  const levelFor = (count) => (!count ? levels[0] : levels[Math.min(5, 1 + Math.floor((Math.sqrt(count) / Math.sqrt(max)) * 4.999))]);
+  const dayRows = selected ? byDay[selected] || [] : [];
+
+  return (
+    <div className="presSlideInner">
+      <PresSlideHead index={index} kicker="Calendari" title="365 dies de Capitalitat">
+        <div className="presHeadStats presAnim" style={{ "--d": "140ms" }}>
+          <div><strong><PresCount value={activeDays} /></strong><span>dies amb activitat</span></div>
+          <div><strong><PresCount value={activeDays / 3.65} format={(value) => `${Math.round(value)}%`} /></strong><span>de l'any</span></div>
+        </div>
+      </PresSlideHead>
+      <div className="presGrid presGridCalendar">
+        <div className="presCard presAnim" style={{ "--d": "200ms" }}>
+          <div className="presHeatmap">
+            <div className="presHeatDayNums">
+              {Array.from({ length: 31 }, (_, i) => <span key={i}>{i + 1 === 1 || (i + 1) % 5 === 0 ? i + 1 : ""}</span>)}
+            </div>
+            {Array.from({ length: 12 }, (_, m) => (
+              <div className="presHeatRow" key={m}>
+                <span className="presHeatMonth">{new Date(2026, m, 1).toLocaleDateString("ca-ES", { month: "short" }).replace(".", "")}</span>
+                <div className="presHeatCells">
+                  {Array.from({ length: new Date(2026, m + 1, 0).getDate() }, (_, d) => {
+                    const key = presDayKey(new Date(2026, m, d + 1, 12));
+                    const count = byDay[key]?.length || 0;
+                    const weekend = [0, 6].includes(new Date(2026, m, d + 1).getDay());
+                    return (
+                      <button
+                        type="button"
+                        key={key}
+                        className={`${selected === key ? "selected" : ""} ${key === best[0] ? "best" : ""} ${weekend ? "weekend" : ""}`}
+                        style={{ "--c": levelFor(count), "--d": `${250 + m * 70 + d * 14}ms` }}
+                        title={`${presLongDate(key)} · ${count} activitats`}
+                        onClick={() => setSelected(selected === key ? "" : key)}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+            <div className="presHeatLegend">
+              <span>Menys</span>
+              {levels.map((color) => <i key={color} style={{ background: color }} />)}
+              <span>Més activitats</span>
+            </div>
+          </div>
+        </div>
+        <div className="presCard presAnim presSide" style={{ "--d": "300ms" }}>
+          {selected ? (
+            <div className="presDistrictDetail" key={selected}>
+              <button type="button" className="presBack" onClick={() => setSelected("")}>← Tot l'any</button>
+              <h3 className="presCapital">{presLongDate(selected)}</h3>
+              <strong className="presMid"><PresCount value={dayRows.length} duration={600} /></strong>
+              <small>activitats aquest dia</small>
+              <ul className="presDayList">
+                {dayRows
+                  .slice()
+                  .sort((a, b) => String(a.horaInici).localeCompare(String(b.horaInici)))
+                  .slice(0, 8)
+                  .map((row, i) => (
+                    <li key={`${row._row}-${i}`} style={{ "--d": `${120 + i * 60}ms` }} className="presAnim">
+                      <b>{row.horaInici ? row.horaInici.slice(0, 5) : "—"}</b>
+                      <span>{row.titol || row.titolWeb}<em>{row.espai}</em></span>
+                    </li>
+                  ))}
+              </ul>
+              {dayRows.length > 8 && <p className="presNote">i {dayRows.length - 8} activitats més</p>}
+            </div>
+          ) : (
+            <>
+              <h3>El dia més intens</h3>
+              <button type="button" className="presRecordLine" onClick={() => best[0] && setSelected(best[0])}>
+                <strong>{best[1]}</strong>
+                <span className="presCapital">activitats el {presLongDate(best[0])}</span>
+              </button>
+              <h3 className="presSubhead">Per dia de la setmana</h3>
+              <PresBars items={weekdayTotals.map((item) => ({ ...item, label: item.key.charAt(0).toUpperCase() + item.key.slice(1) }))} limit={7} tone="#5AA9E6" />
+              <p className="presNote">Clica qualsevol dia del calendari per veure què hi havia.</p>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Rellotge de 24 hores amb les hores d'inici. */
+function PresHorariSlide({ data, index }) {
+  const [hour, setHour] = useState(null);
+  const hours = useMemo(() => {
+    const list = Array(24).fill(0);
+    data.passis.forEach((row) => {
+      const match = String(row.horaInici || "").match(/^(\d{1,2})/);
+      if (match && Number(match[1]) < 24) list[Number(match[1])] += 1;
+    });
+    return list;
+  }, [data.passis]);
+  const totalHours = hours.reduce((sum, value) => sum + value, 0) || 1;
+  const max = Math.max(...hours, 1);
+  const peak = hours.indexOf(max);
+  const franja = presTopItems(presCountBy(data.passis, (row) => (row.franjaHoraria && !row.franjaHoraria.startsWith("#") ? row.franjaHoraria : "")));
+  const entrada = presTopItems(presCountBy(data.passis, (row) => (row.entrada && !row.entrada.startsWith("#") ? row.entrada : "")));
+  const size = 420;
+  const center = size / 2;
+  const inner = 70;
+  const outer = 190;
+  const shown = hour === null ? peak : hour;
+
+  return (
+    <div className="presSlideInner">
+      <PresSlideHead index={index} kicker="Horaris" title="De sol a sol" />
+      <div className="presGrid presGridClock">
+        <div className="presCard presAnim presClockCard" style={{ "--d": "200ms" }}>
+          <svg viewBox={`0 0 ${size} ${size}`} className="presClock" role="img" aria-label="Activitats per hora d'inici">
+            <circle cx={center} cy={center} r={inner - 8} className="presClockFace" />
+            {[6, 12, 18, 0].map((h) => {
+              const angle = (h / 24) * Math.PI * 2 - Math.PI / 2;
+              return (
+                <text key={h} x={center + Math.cos(angle) * (outer + 14)} y={center + Math.sin(angle) * (outer + 14) + 4} className="presClockTick">{h}h</text>
+              );
+            })}
+            {hours.map((value, h) => {
+              const angle = ((h + 0.5) / 24) * Math.PI * 2 - Math.PI / 2;
+              const length = Math.max(3, (value / max) * (outer - inner));
+              const x1 = center + Math.cos(angle) * inner;
+              const y1 = center + Math.sin(angle) * inner;
+              const x2 = center + Math.cos(angle) * (inner + length);
+              const y2 = center + Math.sin(angle) * (inner + length);
+              const active = shown === h;
+              return (
+                <g key={h} onMouseEnter={() => setHour(h)} onClick={() => setHour(h)} className="presClockHour">
+                  <line x1={center + Math.cos(angle) * inner} y1={center + Math.sin(angle) * inner} x2={center + Math.cos(angle) * outer} y2={center + Math.sin(angle) * outer} className="presClockHit" />
+                  <line
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    className={`presClockBar ${active ? "active" : ""}`}
+                    style={{ "--len": length, "--d": `${300 + h * 45}ms` }}
+                  />
+                </g>
+              );
+            })}
+            <text x={center} y={center - 6} className="presClockValue">{shown}h</text>
+            <text x={center} y={center + 18} className="presClockLabel">{hours[shown].toLocaleString("ca-ES")} activitats</text>
+          </svg>
+          <p className="presNote">
+            L'hora punta és a les <b>{peak}h</b>: hi comencen el {Math.round((max / totalHours) * 100)}% de les activitats. Passa per sobre del rellotge per veure cada hora.
+          </p>
+        </div>
+        <div className="presCard presAnim presSide" style={{ "--d": "300ms" }}>
+          <h3>Franja horària</h3>
+          <PresBars items={franja} limit={5} tone="#FFD45E" />
+          <h3 className="presSubhead">Entrada</h3>
+          <PresBars items={entrada} limit={4} tone="#7FD1AE" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PresRing({ value, label, hint, color = "#5AA9E6", delay = 0, size = 132 }) {
+  const radius = size / 2 - 10;
+  const circumference = 2 * Math.PI * radius;
+  return (
+    <div className="presRing presAnim" style={{ "--d": `${delay}ms` }}>
+      <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size}>
+        <circle cx={size / 2} cy={size / 2} r={radius} className="presRingTrack" />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          className="presRingValue"
+          style={{ "--c": color, "--circ": circumference, "--off": circumference * (1 - Math.min(1, value / 100)), "--d": `${delay + 200}ms` }}
+        />
+      </svg>
+      <strong><PresCount value={value} delay={delay + 200} format={(number) => `${Math.round(number)}%`} /></strong>
+      <span>{label}</span>
+      {hint && <small>{hint}</small>}
+    </div>
+  );
+}
+
+function PresAccessibilitatSlide({ data, index }) {
+  const total = data.passis.length || 1;
+  const pct = (key) => (data.passis.filter((row) => row[key]).length / total) * 100;
+  const count = (key) => data.passis.filter((row) => row[key]).length;
+  const access = [
+    ["accessMobilitatReduida", "Mobilitat reduïda", "#5AA9E6"],
+    ["accessRadioGuia", "Ràdio guia", "#FF6392"],
+    ["accessSubtitulacio", "Subtitulació", "#CDB4DB"],
+    ["accessLecturaFacil", "Lectura fàcil", "#7FD1AE"],
+    ["accessLlenguaSignes", "Llengua de signes", "#FFD45E"],
+    ["accessBraille", "Braille", "#A2D2FF"],
+  ];
+  const idiomes = [
+    ["idiomaCatala", "Català", "#111"],
+    ["idiomaCastella", "Castellà", "#FF6392"],
+    ["idiomaAngles", "Anglès", "#5AA9E6"],
+    ["idiomaFrances", "Francès", "#CDB4DB"],
+  ];
+  const free = data.passis.filter((row) => /gratu/i.test(row.entrada || "")).length;
+  return (
+    <div className="presSlideInner">
+      <PresSlideHead index={index} kicker="Accessibilitat" title="Per a tothom, en molts idiomes">
+        <div className="presHeadStat presAnim" style={{ "--d": "140ms" }}>
+          <strong><PresCount value={(free / total) * 100} format={(value) => `${Math.round(value)}%`} /></strong>
+          <span>d'activitats gratuïtes</span>
+        </div>
+      </PresSlideHead>
+      <div className="presGrid presGridRings">
+        <div className="presCard presAnim" style={{ "--d": "200ms" }}>
+          <h3>Mesures d'accessibilitat <small>% d'activitats</small></h3>
+          <div className="presRings">
+            {access.map(([key, label, color], i) => (
+              <PresRing key={key} value={pct(key)} label={label} hint={`${count(key).toLocaleString("ca-ES")} activitats`} color={color} delay={260 + i * 120} />
+            ))}
+          </div>
+        </div>
+        <div className="presCard presAnim" style={{ "--d": "300ms" }}>
+          <h3>Idiomes <small>% d'activitats</small></h3>
+          <div className="presRings two">
+            {idiomes.map(([key, label, color], i) => (
+              <PresRing key={key} value={pct(key)} label={label} hint={`${count(key).toLocaleString("ca-ES")} activitats`} color={color} delay={400 + i * 120} />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Corba acumulada de les inscripcions que es dibuixa sola. */
+function PresInscripcionsTempsSlide({ data, index }) {
+  const [hover, setHover] = useState(null);
+  const series = useMemo(() => {
+    const perDay = presCountBy(data.inscripcions.filter((row) => /^\d{4}-\d{2}-\d{2}/.test(row.dataAlta || "")), (row) => row.dataAlta.slice(0, 10));
+    const days = Object.keys(perDay).sort();
+    if (!days.length) return { points: [], total: 0, peak: null };
+    const first = presParseDay(days[0]);
+    const last = presParseDay(days[days.length - 1]);
+    const points = [];
+    let cumulative = 0;
+    for (let date = new Date(first); date <= last; date.setDate(date.getDate() + 1)) {
+      const key = presDayKey(date);
+      cumulative += perDay[key] || 0;
+      points.push({ key, day: perDay[key] || 0, cumulative });
+    }
+    const peak = points.reduce((best, point) => (point.day > (best?.day || 0) ? point : best), null);
+    return { points, total: cumulative, peak };
+  }, [data.inscripcions]);
+
+  const width = 1000;
+  const height = 420;
+  const pad = { l: 56, r: 24, t: 20, b: 36 };
+  const n = series.points.length;
+  const x = (i) => pad.l + (i / Math.max(1, n - 1)) * (width - pad.l - pad.r);
+  const y = (value) => height - pad.b - (value / Math.max(1, series.total)) * (height - pad.t - pad.b);
+  const maxDay = Math.max(1, ...series.points.map((point) => point.day));
+  const line = series.points.map((point, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(point.cumulative).toFixed(1)}`).join(" ");
+  const area = n ? `${line} L${x(n - 1)},${height - pad.b} L${x(0)},${height - pad.b} Z` : "";
+  const months = series.points.filter((point) => point.key.endsWith("-01"));
+  const current = hover !== null ? series.points[hover] : null;
+
+  const onMove = (event) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const ratio = ((event.clientX - rect.left) / rect.width) * width;
+    const i = Math.round(((ratio - pad.l) / (width - pad.l - pad.r)) * (n - 1));
+    setHover(Math.max(0, Math.min(n - 1, i)));
+  };
+
+  return (
+    <div className="presSlideInner">
+      <PresSlideHead index={index} kicker="Inscripcions" title="El ritme de les inscripcions">
+        <div className="presHeadStats presAnim" style={{ "--d": "140ms" }}>
+          <div><strong><PresCount value={series.total} /></strong><span>inscripcions confirmades</span></div>
+          {series.peak && <div><strong><PresCount value={series.peak.day} /></strong><span>el dia amb més altes</span></div>}
+        </div>
+      </PresSlideHead>
+      <div className="presCard presAnim presLineCard" style={{ "--d": "200ms" }}>
+        {n ? (
+          <svg viewBox={`0 0 ${width} ${height}`} className="presLine" onMouseMove={onMove} onMouseLeave={() => setHover(null)} role="img" aria-label="Inscripcions acumulades">
+            <defs>
+              <linearGradient id="presAreaGradient" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stopColor="#FF6392" stopOpacity="0.35" />
+                <stop offset="100%" stopColor="#FF6392" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            {[0.25, 0.5, 0.75, 1].map((ratio) => (
+              <g key={ratio}>
+                <line x1={pad.l} x2={width - pad.r} y1={y(series.total * ratio)} y2={y(series.total * ratio)} className="presGridLine" />
+                <text x={pad.l - 8} y={y(series.total * ratio) + 4} className="presAxis" textAnchor="end">{Math.round(series.total * ratio).toLocaleString("ca-ES")}</text>
+              </g>
+            ))}
+            {series.points.map((point, i) => (
+              <rect
+                key={point.key}
+                x={x(i) - 1.5}
+                width={3}
+                y={height - pad.b - (point.day / maxDay) * 90}
+                height={(point.day / maxDay) * 90}
+                className="presDayBar"
+                style={{ "--d": `${600 + i * 3}ms` }}
+              />
+            ))}
+            {months.map((point) => (
+              <text key={point.key} x={x(series.points.indexOf(point))} y={height - 12} className="presAxis" textAnchor="middle">
+                {presParseDay(point.key).toLocaleDateString("ca-ES", { month: "short" }).replace(".", "")}
+              </text>
+            ))}
+            <path d={area} fill="url(#presAreaGradient)" className="presAreaFill" />
+            <path d={line} className="presLinePath" pathLength="1" />
+            {series.peak && (
+              <g className="presPeak">
+                <circle cx={x(series.points.indexOf(series.peak))} cy={y(series.peak.cumulative)} r="7" />
+                <text x={x(series.points.indexOf(series.peak)) - 14} y={y(series.peak.cumulative) - 4} textAnchor="end">
+                  Rècord: {series.peak.day} el {presParseDay(series.peak.key).toLocaleDateString("ca-ES", { day: "numeric", month: "short" })}
+                </text>
+              </g>
+            )}
+            {current && (
+              <g className="presCursor">
+                <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={height - pad.b} />
+                <circle cx={x(hover)} cy={y(current.cumulative)} r="6" />
+              </g>
+            )}
+          </svg>
+        ) : (
+          <div className="presEmpty">No hi ha dates d'alta a les inscripcions.</div>
+        )}
+        <div className="presLineInfo">
+          {current ? (
+            <>
+              <b className="presCapital">{presLongDate(current.key)}</b>
+              <span>{current.day.toLocaleString("ca-ES")} inscripcions aquest dia · {current.cumulative.toLocaleString("ca-ES")} acumulades</span>
+            </>
+          ) : (
+            <span>Passa per sobre de la corba per veure cada dia. Les barres de sota són les inscripcions de cada dia.</span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Bombolles de campanyes: mida segons les notícies, clicables. */
+function presPackCircles(items, width, height) {
+  const placed = [];
+  const total = items.reduce((sum, item) => sum + item.value, 0) || 1;
+  const k = Math.sqrt((0.42 * width * height) / (Math.PI * total));
+  items.forEach((item) => {
+    const r = Math.max(20, Math.sqrt(item.value) * k);
+    if (!placed.length) {
+      placed.push({ ...item, r, x: width / 2, y: height / 2 });
+      return;
+    }
+    for (let step = 0; step < 4000; step += 1) {
+      const angle = step * 0.35;
+      const distance = 4 + step * 0.9;
+      const px = width / 2 + Math.cos(angle) * distance;
+      const py = height / 2 + Math.sin(angle) * distance * 0.72;
+      if (px - r < 4 || px + r > width - 4 || py - r < 4 || py + r > height - 4) continue;
+      if (placed.every((circle) => Math.hypot(circle.x - px, circle.y - py) > circle.r + r + 6)) {
+        placed.push({ ...item, r, x: px, y: py });
+        return;
+      }
+    }
+  });
+  return placed;
+}
+
+function PresCampanyesSlide({ clipping, index }) {
+  const [selected, setSelected] = useState("");
+  const width = 900;
+  const height = 520;
+  const bubbles = useMemo(() => {
+    const groups = {};
+    clipping.impacts.forEach((row) => {
+      const key = row.campanya;
+      if (!groups[key]) groups[key] = { key, value: 0, valor: 0, rows: [] };
+      groups[key].value += 1;
+      groups[key].valor += row.valor;
+      groups[key].rows.push(row);
+    });
+    return presPackCircles(Object.values(groups).sort((a, b) => b.value - a.value).slice(0, 14), width, height);
+  }, [clipping.impacts]);
+  const current = bubbles.find((bubble) => bubble.key === selected);
+  return (
+    <div className="presSlideInner">
+      <PresSlideHead index={index} kicker="Premsa" title="De què ha parlat la premsa" />
+      {clipping.status !== "ready" ? (
+        <div className="presEmpty">{clipping.status === "loading" ? "Carregant les notícies…" : "No s'han pogut carregar les notícies."}</div>
+      ) : (
+        <div className="presGrid presGridMap">
+          <div className="presCard presAnim presBubbleCard" style={{ "--d": "200ms" }}>
+            <svg viewBox={`0 0 ${width} ${height}`} className="presBubbles" role="img" aria-label="Notícies per campanya">
+              {bubbles.map((bubble, i) => (
+                <g
+                  key={bubble.key}
+                  className={`presBubble ${selected === bubble.key ? "selected" : ""} ${selected && selected !== bubble.key ? "dimmed" : ""}`}
+                  style={{ "--d": `${250 + i * 110}ms`, "--float": `${5 + (i % 4)}s`, "--c": PRES_TONES[i % PRES_TONES.length] }}
+                  onClick={() => setSelected(selected === bubble.key ? "" : bubble.key)}
+                >
+                  <g style={{ transform: `translate(${bubble.x}px, ${bubble.y}px)` }}>
+                    <g className="presBubbleInner">
+                      <circle r={bubble.r} />
+                      {bubble.r > 34 && (
+                        <>
+                          <text y={-4} className="presBubbleValue" style={{ fontSize: Math.max(14, bubble.r * 0.34) }}>{bubble.value.toLocaleString("ca-ES")}</text>
+                          <text y={Math.max(12, bubble.r * 0.3)} className="presBubbleLabel" style={{ fontSize: Math.max(10, Math.min(15, bubble.r * 0.17)) }}>
+                            {bubble.key.length > 22 ? `${bubble.key.slice(0, 20)}…` : bubble.key}
+                          </text>
+                        </>
+                      )}
+                      <title>{`${bubble.key}: ${bubble.value} notícies`}</title>
+                    </g>
+                  </g>
+                </g>
+              ))}
+            </svg>
+            <p className="presMapHint">Clica una bombolla</p>
+          </div>
+          <div className="presCard presAnim presSide" style={{ "--d": "300ms" }}>
+            {current ? (
+              <div className="presDistrictDetail" key={current.key}>
+                <button type="button" className="presBack" onClick={() => setSelected("")}>← Totes les campanyes</button>
+                <h3>{current.key}</h3>
+                <strong className="presMid"><PresCount value={current.value} duration={700} /></strong>
+                <small>notícies · {presEuros(current.valor)} de valor publicitari</small>
+                <h4>Mitjans</h4>
+                <PresBars items={presTopItems(presCountBy(current.rows, (row) => row.mitja))} limit={5} tone="#CDB4DB" showShare={false} />
+                <h4>La notícia amb més valor</h4>
+                {(() => {
+                  const top = current.rows.slice().sort((a, b) => b.valor - a.valor)[0];
+                  return top ? <p className="presQuoteMini"><b>{top.title}</b><span>{top.mitja} · {presEuros(top.valor)}</span></p> : null;
+                })()}
+              </div>
+            ) : (
+              <>
+                <h3>Notícies per campanya</h3>
+                <PresBars items={bubbles.map((bubble) => ({ key: bubble.key, value: bubble.value }))} limit={9} selected={selected} onSelect={setSelected} />
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Targetes que giren una darrere l'altra amb els rècords. */
+function PresRecordsSlide({ data, clipping, index }) {
+  const records = useMemo(() => {
+    const list = [];
+    const perDay = presCountBy(data.passis.filter((row) => presParseDay(row.dataInici)), (row) => row.dataInici);
+    const bestDay = Object.entries(perDay).sort((a, b) => b[1] - a[1])[0];
+    if (bestDay) list.push({ q: "El dia amb més activitats", value: bestDay[1], unit: "activitats", detail: presLongDate(bestDay[0]) });
+    const topSpace = data.spaces[0];
+    if (topSpace) list.push({ q: "L'espai que més ha acollit", value: topSpace.value, unit: "activitats", detail: topSpace.name });
+    const perActivity = presTopItems(presCountBy(data.inscripcions, (row) => row.titolWeb))[0];
+    if (perActivity) list.push({ q: "L'activitat amb més inscripcions", value: perActivity.value, unit: "inscripcions", detail: perActivity.key });
+    const perPerson = presTopItems(presCountBy(data.inscripcions, (row) => (row.persona === undefined || row.persona === null ? "" : String(row.persona))))[0];
+    if (perPerson) list.push({ q: "La persona més fidel", value: perPerson.value, unit: "activitats", detail: "una sola persona s'hi ha inscrit (dada anònima)" });
+    const month = data.months.slice().sort((a, b) => b.value - a.value)[0];
+    if (month) list.push({ q: "El mes més intens", value: month.value, unit: "activitats", detail: month.long });
+    if (clipping.status === "ready") {
+      const media = presTopItems(presCountBy(clipping.impacts, (row) => row.mitja))[0];
+      if (media) list.push({ q: "El mitjà que més n'ha parlat", value: media.value, unit: "notícies", detail: media.key });
+    }
+    return list;
+  }, [data, clipping]);
+
+  const [flipped, setFlipped] = useState({});
+  useEffect(() => {
+    const timers = records.map((_, i) => setTimeout(() => setFlipped((current) => ({ ...current, [i]: true })), 900 + i * 550));
+    return () => timers.forEach(clearTimeout);
+  }, [records]);
+
+  return (
+    <div className="presSlideInner">
+      <PresSlideHead index={index} kicker="Rècords" title="Els rècords de la Capitalitat">
+        <span className="presHint presAnim" style={{ "--d": "140ms" }}>Clica una targeta per girar-la</span>
+      </PresSlideHead>
+      <div className="presRecords">
+        {records.map((record, i) => (
+          <button
+            type="button"
+            key={record.q}
+            className={`presFlip presAnim ${flipped[i] ? "flipped" : ""}`}
+            style={{ "--d": `${200 + i * 100}ms`, "--c": PRES_TONES[i % PRES_TONES.length] }}
+            onClick={() => setFlipped((current) => ({ ...current, [i]: !current[i] }))}
+          >
+            <span className="presFlipInner">
+              <span className="presFlipFront">
+                <em>{String(i + 1).padStart(2, "0")}</em>
+                <b>{record.q}</b>
+                <small>?</small>
+              </span>
+              <span className="presFlipBack">
+                <i>{record.q}</i>
+                <strong>{flipped[i] ? <PresCount value={record.value} duration={900} /> : record.value.toLocaleString("ca-ES")}</strong>
+                <small>{record.unit}</small>
+                <b>{record.detail}</b>
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const PRES_VIEW_TO_SLIDE = {
   dashboard: "portada",
   temps: "programa",
@@ -6968,11 +7555,17 @@ function PresentacioCapitalitat({ rows, inscripcions, inscripcionsMeta, particip
       { id: "portada", section: "Inici", title: "Portada", mark: "★", render: () => <PresCoverSlide data={data} clipping={clipping} />, cover: true },
       { id: "participacio", section: "Participació", title: "Quanta gent hi ha participat", render: (n) => <PresParticipacioSlide data={data} index={n} /> },
       { id: "programa", section: "Programa", title: "Un any d'activitats", render: (n) => <PresProgramaSlide data={data} index={n} /> },
+      { id: "calendari", section: "Programa", title: "365 dies de Capitalitat", render: (n) => <PresCalendariSlide data={data} index={n} /> },
+      { id: "horaris", section: "Programa", title: "De sol a sol", render: (n) => <PresHorariSlide data={data} index={n} /> },
       { id: "territori", section: "Territori", title: "Tots els districtes", render: (n) => <PresTerritoriSlide data={data} index={n} /> },
-      { id: "espais", section: "Espais", title: "La ciutat com a escenari", render: (n) => <PresEspaisSlide data={data} index={n} /> },
+      { id: "espais", section: "Territori", title: "La ciutat com a escenari", render: (n) => <PresEspaisSlide data={data} index={n} /> },
+      { id: "accessibilitat", section: "Accessibilitat", title: "Per a tothom, en molts idiomes", render: (n) => <PresAccessibilitatSlide data={data} index={n} /> },
       { id: "public", section: "Públic", title: "D'on ve el públic", render: (n) => <PresPublicSlide data={data} index={n} /> },
       { id: "perfil", section: "Públic", title: "Qui hi ha vingut", render: (n) => <PresPerfilSlide data={data} index={n} /> },
+      { id: "inscripcionsTemps", section: "Públic", title: "El ritme de les inscripcions", render: (n) => <PresInscripcionsTempsSlide data={data} index={n} /> },
       { id: "premsa", section: "Premsa", title: "La Capitalitat als mitjans", render: (n) => <PresPremsaSlide clipping={clipping} index={n} /> },
+      { id: "campanyes", section: "Premsa", title: "De què ha parlat la premsa", render: (n) => <PresCampanyesSlide clipping={clipping} index={n} /> },
+      { id: "records", section: "Rècords", title: "Els rècords de la Capitalitat", render: (n) => <PresRecordsSlide data={data} clipping={clipping} index={n} /> },
       { id: "gracies", section: "Final", title: "Gràcies", mark: "✓", render: () => <PresEndSlide data={data} clipping={clipping} />, cover: true },
     ],
     [data, clipping]
@@ -19621,6 +20214,111 @@ button.presBar:hover { background: rgba(17,17,17,.04); }
 }
 @media (prefers-reduced-motion: reduce) {
   .presRoot *, .presRoot *::before, .presRoot *::after { animation-duration: .01ms !important; animation-delay: 0ms !important; transition: none !important; }
+}
+
+/* Presentació · diapositives addicionals */
+.presCapital::first-letter { text-transform: uppercase; }
+.presGridCalendar { grid-template-columns: 1.9fr 1fr; }
+.presHeatmap { display: grid; gap: 5px; height: 100%; align-content: center; }
+.presHeatDayNums, .presHeatCells { display: grid; grid-template-columns: repeat(31, minmax(0, 1fr)); gap: 4px; }
+.presHeatDayNums { margin-left: 52px; font-size: 10.5px; font-weight: 800; color: #a39e95; text-align: center; }
+.presHeatRow { display: grid; grid-template-columns: 44px 1fr; gap: 8px; align-items: center; }
+.presHeatMonth { font-size: 12px; font-weight: 900; text-transform: capitalize; color: #55524c; }
+.presHeatCells button { border: 0; padding: 0; border-radius: 5px; background: var(--c); aspect-ratio: 1; animation: presPop .5s cubic-bezier(.3,1.6,.5,1) both; animation-delay: var(--d); cursor: pointer; transition: transform .15s ease, box-shadow .15s ease; }
+.presHeatCells button.weekend { box-shadow: inset 0 -3px 0 rgba(17,17,17,.12); }
+.presHeatCells button:hover { transform: scale(1.3); box-shadow: 0 4px 12px rgba(17,17,17,.25); position: relative; z-index: 2; }
+.presHeatCells button.selected { outline: 2.5px solid #111; outline-offset: 1px; position: relative; z-index: 2; }
+.presHeatCells button.best { box-shadow: 0 0 0 2.5px #ff6392; }
+@keyframes presPop { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.presHeatLegend { display: flex; margin-top: 6px; align-items: center; gap: 4px; justify-content: flex-end; font-size: 11.5px; font-weight: 750; color: #8a867f; }
+.presHeatLegend i { width: 14px; height: 14px; border-radius: 3px; }
+.presHeatLegend span { margin: 0 4px; }
+.presRecordLine { border: 0; background: #111; color: #fff; border-radius: 18px; padding: 16px 18px; text-align: left; display: grid; gap: 2px; cursor: pointer; font: inherit; }
+.presRecordLine strong { font-size: 44px; font-weight: 950; letter-spacing: -.05em; line-height: 1; }
+.presRecordLine span { font-size: 13.5px; font-weight: 750; color: rgba(255,255,255,.75); }
+.presDayList { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
+.presDayList li { display: grid; grid-template-columns: 48px 1fr; gap: 10px; padding: 9px 10px; border-radius: 12px; background: #f6f4f0; }
+.presDayList b { font-size: 13px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.presDayList span { font-size: 13px; font-weight: 750; line-height: 1.3; display: grid; gap: 2px; }
+.presDayList em { font-style: normal; font-size: 11.5px; color: #8a867f; font-weight: 700; }
+
+.presGridClock { grid-template-columns: 1.5fr 1fr; }
+.presClockCard { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.presClock { width: 100%; max-height: calc(100% - 50px); flex: 1; min-height: 0; overflow: visible; }
+.presClockFace { fill: #111; animation: presPop .7s cubic-bezier(.3,1.6,.5,1) both; animation-delay: .15s; transform-box: fill-box; transform-origin: center; }
+.presClockTick { font-size: 12px; font-weight: 850; fill: #a39e95; text-anchor: middle; }
+.presClockHit { stroke: transparent; stroke-width: 22; }
+.presClockHour { cursor: pointer; }
+.presClockBar { stroke: #5AA9E6; stroke-width: 13; stroke-linecap: round; stroke-dasharray: var(--len) 999; stroke-dashoffset: var(--len); animation: presDraw 1s cubic-bezier(.2,.8,.2,1) forwards; animation-delay: var(--d); transition: stroke .2s ease; }
+.presClockBar.active { stroke: #FF6392; }
+@keyframes presDraw { to { stroke-dashoffset: 0; } }
+.presClockValue { fill: #fff; font-size: 30px; font-weight: 950; text-anchor: middle; letter-spacing: -.04em; }
+.presClockLabel { fill: rgba(255,255,255,.7); font-size: 10.5px; font-weight: 800; text-anchor: middle; }
+.presClockCard .presNote { text-align: center; max-width: 520px; }
+
+.presGridRings { grid-template-columns: 1.5fr 1fr; }
+.presRings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 12px; justify-items: center; align-content: center; height: calc(100% - 34px); }
+.presRings.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.presRing { position: relative; display: grid; justify-items: center; text-align: center; gap: 2px; }
+.presRing svg { width: clamp(96px, 9vw, 132px); height: auto; transform: rotate(-90deg); }
+.presRingTrack { fill: none; stroke: rgba(17,17,17,.07); stroke-width: 12; }
+.presRingValue { fill: none; stroke: var(--c); stroke-width: 12; stroke-linecap: round; stroke-dasharray: var(--circ); stroke-dashoffset: var(--circ); animation: presRingFill 1.4s cubic-bezier(.2,.8,.2,1) forwards; animation-delay: var(--d); }
+@keyframes presRingFill { to { stroke-dashoffset: var(--off); } }
+.presRing strong { position: absolute; top: calc(clamp(96px, 9vw, 132px) / 2 - 18px); font-size: clamp(20px, 1.9vw, 28px); font-weight: 950; letter-spacing: -.04em; }
+.presRing span { font-size: 13.5px; font-weight: 850; margin-top: 4px; }
+.presRing small { font-size: 11.5px; font-weight: 700; color: #8a867f; }
+
+.presLineCard { display: flex; flex-direction: column; gap: 8px; }
+.presLine { width: 100%; flex: 1; min-height: 0; }
+.presGridLine { stroke: rgba(17,17,17,.07); stroke-dasharray: 4 6; }
+.presAxis { font-size: 12px; font-weight: 800; fill: #a39e95; text-transform: capitalize; }
+.presLinePath { fill: none; stroke: #FF6392; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: presDraw 2.6s cubic-bezier(.45,.05,.25,1) forwards; animation-delay: .35s; }
+.presAreaFill { opacity: 0; animation: presFadeIn 1.2s ease forwards; animation-delay: 2.2s; }
+.presDayBar { fill: #5AA9E6; opacity: .45; transform-box: fill-box; transform-origin: bottom; animation: presGrowUp .6s ease both; animation-delay: var(--d); }
+.presPeak circle { fill: #111; stroke: #fff; stroke-width: 3; }
+.presPeak text { font-size: 13px; font-weight: 900; fill: #111; }
+.presPeak { opacity: 0; animation: presFadeIn .6s ease forwards; animation-delay: 2.6s; }
+.presCursor line { stroke: #111; stroke-width: 1.5; stroke-dasharray: 3 4; }
+.presCursor circle { fill: #FF6392; stroke: #fff; stroke-width: 3; }
+.presLineInfo { display: flex; gap: 12px; align-items: baseline; font-size: 13.5px; font-weight: 750; color: #55524c; min-height: 22px; }
+.presLineInfo b { color: #111; font-weight: 900; }
+
+.presBubbleCard { padding: 10px; position: relative; display: flex; }
+.presBubbles { width: 100%; height: 100%; overflow: visible; }
+.presBubble { cursor: pointer; animation: presPop .8s cubic-bezier(.3,1.5,.5,1) both; animation-delay: var(--d); transform-box: fill-box; transform-origin: center; transition: opacity .3s ease; }
+.presBubble.dimmed { opacity: .3; }
+.presBubbleInner { animation: presBob var(--float) ease-in-out infinite alternate; }
+@keyframes presBob { from { transform: translateY(-5px); } to { transform: translateY(5px); } }
+.presBubble circle { fill: var(--c); fill-opacity: .85; stroke: #fff; stroke-width: 3; transition: fill-opacity .2s ease, stroke .2s ease; }
+.presBubble:hover circle { fill-opacity: 1; }
+.presBubble.selected circle { stroke: #111; stroke-width: 4; fill-opacity: 1; }
+.presBubbleValue { text-anchor: middle; font-weight: 950; fill: #111; letter-spacing: -.03em; pointer-events: none; }
+.presBubbleLabel { text-anchor: middle; font-weight: 800; fill: #111; opacity: .8; pointer-events: none; }
+.presQuoteMini { display: grid; gap: 4px; margin: 0; padding: 12px 14px; border-radius: 14px; background: #f6f4f0; border-left: 4px solid #ff6392; }
+.presQuoteMini b { font-size: 14px; line-height: 1.3; }
+.presQuoteMini span { font-size: 12px; color: #77736c; font-weight: 700; }
+
+.presRecords { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 16px; min-height: 0; }
+.presFlip { border: 0; background: transparent; padding: 0; perspective: 1200px; cursor: pointer; font: inherit; color: inherit; min-height: 150px; }
+.presFlipInner { position: relative; display: block; width: 100%; height: 100%; transition: transform .9s cubic-bezier(.2,.8,.2,1); transform-style: preserve-3d; }
+.presFlip.flipped .presFlipInner { transform: rotateY(180deg); }
+.presFlipFront, .presFlipBack { position: absolute; inset: 0; border-radius: 24px; backface-visibility: hidden; -webkit-backface-visibility: hidden; display: flex; flex-direction: column; padding: 22px 24px; text-align: left; overflow: hidden; }
+.presFlipFront { background: #111; color: #fff; justify-content: space-between; }
+.presFlipFront::after { content: ""; position: absolute; width: 220px; height: 220px; right: -70px; bottom: -90px; border-radius: 50%; background: radial-gradient(circle, var(--c), transparent 70%); opacity: .8; }
+.presFlipFront em { font-style: normal; font-size: 13px; font-weight: 900; color: rgba(255,255,255,.5); }
+.presFlipFront b { font-size: clamp(18px, 1.7vw, 26px); font-weight: 900; letter-spacing: -.03em; line-height: 1.1; position: relative; z-index: 1; }
+.presFlipFront small { font-size: 40px; font-weight: 950; color: var(--c); position: relative; z-index: 1; line-height: 1; }
+.presFlipBack { background: rgba(255,255,255,.92); border: 1px solid rgba(17,17,17,.06); transform: rotateY(180deg); justify-content: center; gap: 2px; box-shadow: 0 18px 50px -30px rgba(17,17,17,.3); }
+.presFlipBack::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: var(--c); }
+.presFlipBack i { font-style: normal; font-size: 11.5px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; color: #8a867f; }
+.presFlipBack strong { font-size: clamp(40px, 4.4vw, 68px); font-weight: 950; letter-spacing: -.055em; line-height: 1; font-variant-numeric: tabular-nums; }
+.presFlipBack small { font-size: 13px; font-weight: 800; color: #77736c; }
+.presFlipBack b { font-size: 14px; font-weight: 850; line-height: 1.3; margin-top: 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.presFlipBack b::first-letter { text-transform: uppercase; }
+
+@media (max-width: 1100px) {
+  .presGridCalendar, .presGridClock, .presGridRings { grid-template-columns: 1fr; }
+  .presRecords { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 `;
 
