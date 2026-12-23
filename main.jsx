@@ -17,6 +17,8 @@ import {
 import { toJpeg, toPng } from "html-to-image";
 import jsPDF from "jspdf";
 import { createRoot } from "react-dom/client";
+import { InformeFinal } from "./informe-final.jsx";
+import { buildInformeChapters } from "./informe-final-capitols.js";
 
 const DATA_URL = "/api/data";
 
@@ -1136,6 +1138,7 @@ function getNavInitial(label) {
     Espais: "E",
     "Dades inscripcions": "I",
     "Clipping / Premsa": "Cl",
+    "Informe final": "IF",
     Pressupost: "€",
     Participació: "Pa",
     "Resum BOSS": "RB",
@@ -1170,6 +1173,7 @@ function getVisibleNavItems(role) {
     ["direccio", "Direcció"],
     ["pressupost", "Pressupost"],
     ["clipping", "Clipping / Premsa"],
+    ["informe", "Informe final"],
   ];
 
   if (normalizedRole === "admin") return allItems;
@@ -1228,6 +1232,7 @@ const NAV_GROUPS = {
   direccio: "Gestió",
   pressupost: "Gestió",
   clipping: "Gestió",
+  informe: "Informe",
 };
 
 function getNavGroup(id) {
@@ -7532,6 +7537,304 @@ function PresRecordsSlide({ data, clipping, index }) {
   );
 }
 
+// ===== Informe final: dades del gestor per a l'informe =====
+
+function informeFamily(categoria) {
+  const text = String(categoria || "").toLowerCase();
+  if (text.includes("exposic")) return "Exposicions";
+  if (text.includes("debat") || text.includes("confer")) return "Debats i conferències";
+  if (/rut|visit/.test(text)) return "Rutes i visites";
+  if (text.includes("taller") || text.includes("educa")) return "Tallers i educació";
+  return "Cultura contemporània";
+}
+const INFORME_FAMILIES = ["Exposicions", "Debats i conferències", "Rutes i visites", "Cultura contemporània", "Tallers i educació"];
+const INFORME_MESOS = ["Gener", "Febrer", "Març", "Abril", "Maig", "Juny", "Juliol", "Agost", "Setembre", "Octubre", "Novembre", "Desembre"];
+
+function informeDistrictLabel(row) {
+  const codi = presDistrictCode(row.districte);
+  if (codi) return PRES_DISTRICTES[codi];
+  const text = String(row.districte || "");
+  if (/fora/i.test(text)) return "Fora de Barcelona (Territori)";
+  if (/online|l[ií]nia/i.test(text)) return "En línia";
+  return "Sense districte";
+}
+
+function informeItems(counts, { exclude = [], labelFor } = {}) {
+  return Object.entries(counts)
+    .filter(([key]) => key && !exclude.includes(key))
+    .map(([key, value]) => ({ key, label: labelFor ? labelFor(key) : key, value }))
+    .sort((a, b) => b.value - a.value);
+}
+
+function buildInformeFacts({ rows, inscripcions, inscripcionsMeta, participacio, clipping, budget }) {
+  const passis = rows || [];
+  const count = (list, getKey) => presCountBy(list, getKey);
+  const n = (value) => Math.round(value || 0).toLocaleString("ca-ES");
+
+  // Programa
+  const propostes = new Set(passis.map((row) => row.id || String(row.idIntern || "").split("_")[0] || row.titol).filter(Boolean));
+  const espaisCounts = count(passis, (row) => row.espai);
+  const dies = new Set(passis.filter((row) => /^2026-/.test(row.dataInici || "")).map((row) => row.dataInici)).size;
+  const perDistricteCounts = count(passis, informeDistrictLabel);
+  const perDistricte = informeItems(perDistricteCounts, { exclude: ["Sense districte"] });
+  const districtesAmbActivitat = Object.values(PRES_DISTRICTES).filter((nom) => perDistricteCounts[nom]).length;
+  const foraRows = passis.filter((row) => !presDistrictCode(row.districte));
+  const municipisFora = new Set(foraRows.map((row) => String(row.municipi || "").trim()).filter(Boolean)).size;
+
+  const familyMonth = {};
+  passis.forEach((row) => {
+    if (!/^2026-/.test(row.dataInici || "")) return;
+    const month = Number(row.dataInici.slice(5, 7)) - 1;
+    const family = informeFamily(row.categoria);
+    familyMonth[month] = familyMonth[month] || {};
+    familyMonth[month][family] = (familyMonth[month][family] || 0) + 1;
+  });
+  const perFamiliaMes = [];
+  const totals = INFORME_FAMILIES.map(() => 0);
+  INFORME_MESOS.forEach((mes, m) => {
+    if (!familyMonth[m]) return;
+    const values = INFORME_FAMILIES.map((family) => familyMonth[m][family] || 0);
+    values.forEach((value, i) => { totals[i] += value; });
+    perFamiliaMes.push([mes, ...values.map(n), n(values.reduce((s, v) => s + v, 0))]);
+  });
+  perFamiliaMes.push(["Total", ...totals.map(n), n(totals.reduce((s, v) => s + v, 0))]);
+
+  const spaceDistrict = {};
+  passis.forEach((row) => {
+    if (!row.espai) return;
+    spaceDistrict[row.espai] = spaceDistrict[row.espai] || {};
+    const label = informeDistrictLabel(row);
+    spaceDistrict[row.espai][label] = (spaceDistrict[row.espai][label] || 0) + 1;
+  });
+  const topEspais = informeItems(espaisCounts).map((item) => ({
+    ...item,
+    districte: Object.entries(spaceDistrict[item.key] || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || "",
+  }));
+
+  const casaMap = new Map();
+  passis.filter((row) => /des de casa/i.test(row.categoria || "")).forEach((row) => {
+    const key = row.titol || row.titolWeb;
+    if (!key || casaMap.has(key)) return;
+    casaMap.set(key, {
+      titol: key,
+      categoria: row.categoria,
+      data: row.dataInici ? row.dataInici.split("-").reverse().join("/") : "—",
+      enllac: row.enllacInscripcions || "",
+    });
+  });
+
+  const ACCESS = [
+    ["accessMobilitatReduida", "Mobilitat reduïda"],
+    ["accessRadioGuia", "Ràdio guia"],
+    ["accessSubtitulacio", "Subtitulació"],
+    ["accessLecturaFacil", "Lectura fàcil"],
+    ["accessLlenguaSignes", "Llengua de signes"],
+    ["accessBraille", "Braille"],
+  ];
+  const isAccessible = (row) => ACCESS.some(([key]) => row[key]);
+  const accRows = passis.filter(isAccessible);
+  const perTipologia = [];
+  const accTotals = Array(9).fill(0);
+  INFORME_FAMILIES.forEach((family) => {
+    const familyRows = passis.filter((row) => informeFamily(row.categoria) === family);
+    if (!familyRows.length) return;
+    const accessible = familyRows.filter(isAccessible).length;
+    const measures = ACCESS.map(([key]) => familyRows.filter((row) => row[key]).length);
+    [familyRows.length, accessible, 0, ...measures].forEach((value, i) => { accTotals[i] += value; });
+    perTipologia.push([family, n(familyRows.length), n(accessible), `${Math.round((accessible / familyRows.length) * 100)}%`, ...measures.map(n)]);
+  });
+  perTipologia.push(["Total", n(accTotals[0]), n(accTotals[1]), `${accTotals[0] ? Math.round((accTotals[1] / accTotals[0]) * 100) : 0}%`, ...accTotals.slice(3).map(n)]);
+
+  const confirmades = (inscripcions || []).filter(isInscripcioConfirmada);
+  const perIdWeb = count(confirmades, (row) => row.idWeb);
+  const accIds = new Set(accRows.map((row) => row.idWeb).filter(Boolean));
+  const inscrAcc = Object.entries(perIdWeb).reduce((sum, [id, value]) => sum + (accIds.has(id) ? value : 0), 0);
+  const inscrLinked = Object.entries(perIdWeb).reduce((sum, [id, value]) => sum + (passis.some((row) => row.idWeb === id) ? value : 0), 0);
+
+  // Participació oficial
+  const resum = participacio?.data?.resum || null;
+  const origen = (resum?.origen || []).filter((item) => item.value > 0).map((item) => ({ label: item.name, value: item.value, note: item.note }));
+  const formats = (resum?.formats || []).filter((item) => item.value > 0).map((item) => ({ label: item.name, value: item.value }));
+
+  // Inscripcions
+  const totes = inscripcions || [];
+  const persones = new Set(confirmades.map((row) => row.persona).filter((value) => value !== undefined && value !== null && value !== "")).size;
+  const titleCategory = {};
+  confirmades.forEach((row) => { if (row.titolWeb && !titleCategory[row.titolWeb]) titleCategory[row.titolWeb] = row.categoria; });
+  const zones = informeItems(count(confirmades, (row) => row.zona), { exclude: ["sense", "estranger"], labelFor: (key) => inscripcionsMeta?.zones?.[key]?.nom || key });
+
+  // Premsa
+  const impacts = clipping?.impacts || [];
+  const compten = impacts.filter((row) => row.compta);
+
+  // Pressupost
+  let finances = { status: budget?.status || "loading", error: budget?.error || "" };
+  if (budget?.status === "ok") {
+    const proposals = buildBudgetModel(budget.rows, passis);
+    const group = (keyFn) => {
+      const items = groupBudgetBy(proposals, keyFn).map((item) => ({ label: item.key, proposals: item.proposals, activities: item.activities, amount: item.amountVat }));
+      items.sort((a, b) => b.amount - a.amount);
+      items.push({ label: "Total", proposals: items.reduce((s, i) => s + i.proposals, 0), activities: items.reduce((s, i) => s + i.activities, 0), amount: items.reduce((s, i) => s + i.amount, 0) });
+      return items;
+    };
+    const modalityLabel = { A: "A — sense cost per a la Capitalitat", B: "B — cofinançada", C: "C — finançada 100%" };
+    finances = {
+      status: "ok",
+      perModalitat: group((item) => item.modality || "Sense modalitat").map((item) => ({ ...item, label: modalityLabel[item.label] || item.label })).sort((a, b) => (a.label === "Total") - (b.label === "Total") || a.label.localeCompare(b.label)),
+      perCategoria: group((item) => item.category || "Sense categoria"),
+    };
+  }
+
+  return {
+    dataLabel: new Date().toLocaleDateString("ca-ES", { day: "numeric", month: "long", year: "numeric" }),
+    passis: {
+      total: passis.length,
+      propostes: propostes.size,
+      espais: Object.keys(espaisCounts).length,
+      dies,
+      districtesAmbActivitat,
+      municipisFora,
+      perDistricte,
+      foraBcn: foraRows.length,
+      perFamiliaMes,
+      topEspais,
+      desDeCasa: Array.from(casaMap.values()),
+      idiomes: [
+        { label: "Català", value: passis.filter((row) => row.idiomaCatala).length },
+        { label: "Castellà", value: passis.filter((row) => row.idiomaCastella).length },
+        { label: "Anglès", value: passis.filter((row) => row.idiomaAngles).length },
+        { label: "Francès", value: passis.filter((row) => row.idiomaFrances).length },
+      ],
+      access: {
+        anyCount: accRows.length,
+        measures: ACCESS.map(([key, label]) => ({ label, value: passis.filter((row) => row[key]).length })).sort((a, b) => b.value - a.value),
+        perTipologia,
+        comparativa: {
+          acc: { activitats: accRows.length, inscripcions: inscrAcc },
+          noacc: { activitats: passis.length - accRows.length, inscripcions: Math.max(0, inscrLinked - inscrAcc) },
+        },
+      },
+    },
+    participacio: {
+      status: participacio?.status || "loading",
+      total: resum?.total || 0,
+      origen,
+      formats,
+      propostesAmbDades: resum?.propostesAmbDades || 0,
+      propostesTotal: resum?.propostesTotal || 0,
+      mediacio: origen.find((item) => /media/i.test(item.label))?.value || 0,
+      desDeCasa: origen.find((item) => /casa/i.test(item.label))?.value || 0,
+    },
+    inscripcions: {
+      confirmades: confirmades.length,
+      totals: totes.length,
+      persones,
+      bcnPct: confirmades.length ? (confirmades.filter((row) => row.ambit === "Barcelona").length / confirmades.length) * 100 : 0,
+      estats: informeItems(count(totes, (row) => row.estatLabel)),
+      ambit: informeItems(count(confirmades, (row) => row.ambit)),
+      zones,
+      genere: informeItems(count(confirmades, (row) => row.genereText)),
+      arquitecte: informeItems(count(confirmades, (row) => row.esArquitecte)),
+      canal: informeItems(count(confirmades, (row) => row.comEnsConeix)),
+      idioma: informeItems(count(confirmades, (row) => row.idioma)),
+      topActivitats: informeItems(count(confirmades, (row) => row.titolWeb)).map((item) => ({ ...item, categoria: titleCategory[item.key] })),
+      exportat: inscripcionsMeta?.exportat ? `exportació del ${new Date(inscripcionsMeta.exportat).toLocaleDateString("ca-ES")}` : "",
+    },
+    premsa: {
+      status: clipping?.status || "loading",
+      error: clipping?.error || "",
+      noticies: compten.length,
+      valor: compten.reduce((sum, row) => sum + row.valor, 0),
+      abast: compten.reduce((sum, row) => sum + row.abast, 0),
+      mitjans: new Set(compten.map((row) => row.mitja)).size,
+      perTipus: informeItems(count(compten, (row) => row.tipusLabel)),
+      perCampanya: informeItems(count(compten, (row) => row.campanya)),
+      topMitjans: informeItems(count(compten, (row) => row.mitja)),
+      topNoticies: [...compten].sort((a, b) => b.valor - a.valor).slice(0, 10).map((row) => ({ title: row.title, mitja: row.mitja, data: row.published_at || "—", valor: row.valor })),
+      pendents: impacts.filter((row) => row.status === "pendent").length,
+    },
+    finances,
+  };
+}
+
+function InformeFinalView({ rows, inscripcions, inscripcionsMeta, participacioOficial }) {
+  const [clipping, setClipping] = useState({ status: "loading", impacts: [] });
+  const [budget, setBudget] = useState({ status: "loading", rows: [] });
+  const [participacio, setParticipacio] = useState(participacioOficial);
+  const [recalculating, setRecalculating] = useState(false);
+  const [loadedAt, setLoadedAt] = useState(new Date());
+
+  useEffect(() => {
+    if (participacioOficial?.status === "ready") setParticipacio(participacioOficial);
+  }, [participacioOficial]);
+
+  const loadExtras = useCallback(async ({ withParticipacio = false } = {}) => {
+    setRecalculating(true);
+    const tasks = [
+      Promise.all([
+        loadClippingTable("press_reculls", "id,title,period_start,period_end,total_pages,status,created_at"),
+        loadClippingTable("press_impacts", "id,recull_id,title,media_type,media_name,status,published_at,campaign,territory,language,importance,ave,economic_monthly,ots,amd,audience_monthly,url,created_at"),
+      ])
+        .then(([recullRows, impactRows]) => {
+          const reculls = prepareClippingReculls(recullRows);
+          setClipping({ status: "ready", impacts: prepareClippingImpacts(impactRows, reculls) });
+        })
+        .catch((error) => setClipping({ status: "error", impacts: [], error: error.message || String(error) })),
+      fetch("/api/budget")
+        .then(async (response) => {
+          if (response.status === 401) return setBudget({ status: "noauth", rows: [] });
+          const data = await response.json();
+          if (!response.ok || !data.ok) throw new Error(data.error || `Error ${response.status}`);
+          setBudget({ status: "ok", rows: data.rows || [] });
+        })
+        .catch((error) => setBudget({ status: "error", rows: [], error: error.message || String(error) })),
+    ];
+    if (withParticipacio) {
+      tasks.push(
+        loadParticipacioOficial()
+          .then((data) => setParticipacio({ status: "ready", data, error: "" }))
+          .catch((error) => setParticipacio((current) => (current?.data ? current : { status: "error", data: null, error: error.message || String(error) }))),
+      );
+    }
+    await Promise.all(tasks);
+    setLoadedAt(new Date());
+    setRecalculating(false);
+  }, []);
+
+  useEffect(() => {
+    loadExtras();
+  }, [loadExtras]);
+
+  const publishedRows = useMemo(() => getScopedRows(rows, "published"), [rows]);
+  const facts = useMemo(
+    () => buildInformeFacts({ rows: publishedRows, inscripcions, inscripcionsMeta, participacio, clipping, budget }),
+    [publishedRows, inscripcions, inscripcionsMeta, participacio, clipping, budget]
+  );
+
+  const time = loadedAt.toLocaleTimeString("ca-ES", { hour: "2-digit", minute: "2-digit" });
+  const statusLines = [
+    { text: `Activitats publicades: ${publishedRows.length.toLocaleString("ca-ES")}`, tone: "ok" },
+    { text: participacio?.status === "ready" ? "Participació oficial: llegida" : participacio?.status === "error" ? "Participació oficial: no disponible" : "Participació oficial: carregant…", tone: participacio?.status === "ready" ? "ok" : "warn" },
+    { text: clipping.status === "ready" ? "Premsa: llegida" : clipping.status === "error" ? "Premsa: error" : "Premsa: carregant…", tone: clipping.status === "ready" ? "ok" : "warn" },
+    { text: budget.status === "ok" ? "Pressupost: llegit" : budget.status === "noauth" ? "Pressupost: cal iniciar sessió a Pressupost" : budget.status === "error" ? "Pressupost: error" : "Pressupost: carregant…", tone: budget.status === "ok" ? "ok" : "warn" },
+    { text: `Darrer càlcul: ${time}` },
+  ];
+
+  return (
+    <>
+      <Top title="Informe final" subtitle="Informe de tancament de la Capitalitat amb dades en directe, xifres editables i exportació a PDF, Word i imatges." />
+      <InformeFinal
+        facts={facts}
+        buildChapters={buildInformeChapters}
+        statusLines={statusLines}
+        onRecalculate={() => loadExtras({ withParticipacio: true })}
+        recalculating={recalculating}
+        reportDate={new Date().toLocaleDateString("ca-ES", { day: "numeric", month: "long", year: "numeric" })}
+      />
+    </>
+  );
+}
+
 const PRES_VIEW_TO_SLIDE = {
   dashboard: "portada",
   temps: "programa",
@@ -12948,6 +13251,9 @@ function App() {
             : <InscripcionsView inscripcions={inscripcions} />
         )}
         {view === "participacio" && <ParticipacioView rows={participacio} oficial={participacioOficial} />}
+        {view === "informe" && canSeeView(role, "informe") && (
+          <InformeFinalView rows={rows} inscripcions={inscripcionsTotes} inscripcionsMeta={inscripcionsMeta} participacioOficial={participacioOficial} />
+        )}
       </Shell>
       {presenting && (
         <PresentacioCapitalitat

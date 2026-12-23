@@ -8,6 +8,7 @@
     "@supabase/supabase-js": "^2.110.4",
     "@vercel/analytics": "latest",
     "@vitejs/plugin-react": "latest",
+    "docx": "^9.19.0",
     "html-to-image": "latest",
     "jspdf": "latest",
     "leaflet": "^1.9.4",
